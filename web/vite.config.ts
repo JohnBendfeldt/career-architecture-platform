@@ -19,6 +19,32 @@ function geminiDevPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         if (req.url === '/api/skills/extract' && req.method === 'POST') {
+          const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+          if (origin) {
+            try {
+              const parsedOrigin = new URL(origin);
+              const isLocalhost =
+                parsedOrigin.protocol === 'http:' &&
+                (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1');
+              if (!isLocalhost) {
+                res.writeHead(403, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Forbidden dev origin' }));
+                return;
+              }
+            } catch {
+              res.writeHead(403, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: 'Forbidden dev origin' }));
+              return;
+            }
+          }
+
+          const contentType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : '';
+          if (!contentType.toLowerCase().includes('application/json')) {
+            res.writeHead(415, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Content-Type must be application/json' }));
+            return;
+          }
+
           let apiKey = process.env.GEMINI_API_KEY;
           if (!apiKey) {
             const envPaths = [

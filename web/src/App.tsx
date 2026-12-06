@@ -248,7 +248,7 @@ export function App() {
           setUser(u);
           const cp = ApiService.getCustomProfile(u);
           setCustomProfile(cp);
-          ApiService.setSession(session.access_token, u);
+          ApiService.setOAuthUserSession(u);
           if (ApiService.isPortfolioOwner(u)) {
             setWorkspaceMode('portfolio');
             localStorage.setItem('cap_workspace_mode', 'portfolio');
@@ -273,7 +273,7 @@ export function App() {
         setUser(u);
         const cp = ApiService.getCustomProfile(u);
         setCustomProfile(cp);
-        ApiService.setSession(session.access_token, u);
+        ApiService.setOAuthUserSession(u);
         if (ApiService.isPortfolioOwner(u)) {
           setWorkspaceMode('portfolio');
           localStorage.setItem('cap_workspace_mode', 'portfolio');
@@ -333,12 +333,16 @@ export function App() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await signOutFromSupabase();
+    } catch {
+      // Proceed with local session teardown even if remote signOut fails
+    }
     ApiService.clearSession();
     localStorage.removeItem('cap_workspace_mode');
     setWorkspaceMode('portfolio');
     window.history.replaceState({}, '', '/');
-    signOutFromSupabase();
     setUser(null);
   };
 

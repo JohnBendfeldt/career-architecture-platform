@@ -14,23 +14,24 @@ interface LegalModalProps {
 export const LegalModal: React.FC<LegalModalProps> = ({ initialTab, onClose, onSwitchTab }) => {
   const [clearedData, setClearedData] = useState(false);
 
-  const handleClearLocalData = () => {
+  const handleClearLocalData = async () => {
     const theme = localStorage.getItem('cap_theme');
+    try {
+      const client = supabase ?? (typeof getOrInitSupabaseClient === 'function' ? getOrInitSupabaseClient() : null);
+      await client?.auth?.signOut?.();
+    } catch {
+      // ignore signOut errors during workspace reset
+    }
     localStorage.clear();
     if (theme === 'light' || theme === 'dark') {
       localStorage.setItem('cap_theme', theme);
     }
     try {
       sessionStorage.removeItem('cap_google_oauth_nonce');
+      sessionStorage.removeItem('cap_google_oauth_state');
       sessionStorage.clear();
     } catch {
       // ignore sessionStorage errors
-    }
-    try {
-      const client = supabase ?? (typeof getOrInitSupabaseClient === 'function' ? getOrInitSupabaseClient() : null);
-      void client?.auth?.signOut?.()?.catch?.(() => {});
-    } catch {
-      // ignore signOut errors during workspace reset
     }
     setClearedData(true);
     setTimeout(() => {

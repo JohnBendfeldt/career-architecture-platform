@@ -223,9 +223,9 @@ describe('Security Utilities & Storage Hardening', () => {
 
       const oversizedFit = {
         name: 'huge.fit',
-        size: 50 * 1024 * 1024 + 1,
+        size: 15 * 1024 * 1024 + 1,
       } as unknown as File;
-      await expect(ApiService.uploadFitFile(oversizedFit)).rejects.toThrow(/50 MB/);
+      await expect(ApiService.uploadFitFile(oversizedFit)).rejects.toThrow(/15 MB/);
 
       const manyValidPts = Array.from({ length: 1800 }, (_, idx) => {
         const lat = (30.2 + idx * 0.0001).toFixed(5);
@@ -251,6 +251,19 @@ describe('Security Utilities & Storage Hardening', () => {
           (p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
         )
       ).toBe(true);
+    });
+
+    it('stores OAuth user profile without duplicating Supabase bearer tokens into cap_auth_token', () => {
+      localStorage.setItem('cap_auth_token', 'stale-token');
+      ApiService.setOAuthUserSession({
+        id: 'oauth-user-1',
+        name: 'OAuth User',
+        email: 'oauth@example.com',
+        role: 'admin',
+        avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+      });
+      expect(ApiService.getToken()).toBeNull();
+      expect(ApiService.getUser()?.email).toBe('oauth@example.com');
     });
   });
 });

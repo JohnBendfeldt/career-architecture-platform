@@ -1,5 +1,9 @@
 # Netlify Serverless Function for AI Skill Extraction (force redirect for POST)
-/api/skills/extract    /.netlify/functions/extract-skills    200!
+/api/skills/extract    /.netlify/functions/extract-skills                                  200!
+
+# Proxy API & Geo traffic through YARP Gateway / Azure App Service
+/api/*                 https://gateway-careerplatform.azurewebsites.net/api/:splat         200!
+/geo/*                 https://gateway-careerplatform.azurewebsites.net/geo/:splat         200!
 
 # SPA Routing Fallback for all client-side pages
-/*                     /index.html                           200
+/*                     /index.html                                                         200

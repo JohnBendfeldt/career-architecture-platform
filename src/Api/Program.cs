@@ -14,6 +14,18 @@ using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.AddServerHeader = false;
+});
+
+builder.Services.AddHsts(options =>
+{
+    options.MaxAge = TimeSpan.FromDays(365);
+    options.IncludeSubDomains = true;
+    options.Preload = true;
+});
+
 // Database configuration
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") 
     ?? "Data Source=careerplatform.db";
@@ -138,9 +150,46 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("10.0.0.0"), 8));
-    options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("172.16.0.0"), 12));
-    options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("192.168.0.0"), 16));
+    var configuredNetworks = builder.Configuration.GetSection("ForwardedHeaders:KnownIPNetworks").Get<string[]>();
+    var configuredProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>();
+
+    if ((configuredNetworks != null && configuredNetworks.Length > 0) ||
+        (configuredProxies != null && configuredProxies.Length > 0))
+    {
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        if (configuredNetworks != null)
+        {
+            foreach (var cidr in configuredNetworks)
+            {
+                if (System.Net.IPNetwork.TryParse(cidr, out var network))
+                {
+                    options.KnownIPNetworks.Add(network);
+                }
+            }
+        }
+        if (configuredProxies != null)
+        {
+            foreach (var proxy in configuredProxies)
+            {
+                if (System.Net.IPAddress.TryParse(proxy, out var ip))
+                {
+                    options.KnownProxies.Add(ip);
+                }
+            }
+        }
+    }
+    else
+    {
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("10.0.0.0"), 8));
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("172.16.0.0"), 12));
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("192.168.0.0"), 16));
+    }
+
+    if (int.TryParse(builder.Configuration["ForwardedHeaders:ForwardLimit"], out var forwardLimit) && forwardLimit > 0)
+    {
+        options.ForwardLimit = forwardLimit;
+    }
 });
 
 var app = builder.Build();
@@ -169,22 +218,36 @@ using (var scope = app.Services.CreateScope())
 
 app.UseForwardedHeaders();
 
+app.Use(async (context, next) =>
+{
+    void ApplyHeaders()
+    {
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        context.Response.Headers["X-Frame-Options"] = "DENY";
+        context.Response.Headers["X-XSS-Protection"] = "0";
+        context.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups";
+        context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=(), payment=()";
+        context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+        }
+    }
+
+    context.Response.OnStarting(() =>
+    {
+        ApplyHeaders();
+        return Task.CompletedTask;
+    });
+    ApplyHeaders();
+    await next();
+});
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
 }
-
-app.Use(async (context, next) =>
-{
-    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    context.Response.Headers["X-Frame-Options"] = "DENY";
-    context.Response.Headers["X-XSS-Protection"] = "0";
-    context.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups";
-    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-    context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=(), payment=()";
-    context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
-    await next();
-});
 
 app.UseCors("AllowedOrigins");
 app.UseRateLimiter();
@@ -942,7 +1005,9 @@ app.MapPost("/api/skills/extract", async (ExtractSkillsRequest request, IAiSkill
 
     var skills = await extractor.ExtractSkillsAsync(request?.Text ?? "", ct);
     return Results.Ok(new ExtractSkillsResponse(skills));
-}).RequireRateLimiting("PublicApiLimit");
+})
+.WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(32_768))
+.RequireRateLimiting("PublicApiLimit");
 
 // Dynamic Learning Resources (YouTube Data API v3 + Curated Pathways)
 app.MapGet("/api/resources", async (string? skill, ILearningResourceService resourceService, CancellationToken ct) =>

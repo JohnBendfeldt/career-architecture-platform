@@ -34,6 +34,7 @@ stages:
       displayName: 'Execute Automated Tests'
 
     - script: |
+        set -euo pipefail
         VULN_OUTPUT=$(dotnet list CareerPlatform.sln package --vulnerable --include-transitive)
         echo "$VULN_OUTPUT"
         if echo "$VULN_OUTPUT" | grep -q "has the following vulnerable packages"; then
@@ -56,6 +57,7 @@ stages:
       displayName: 'Install Node.js'
 
     - script: |
+        set -euo pipefail
         npm --prefix web ci
         npm --prefix web run lint
         npm --prefix web test

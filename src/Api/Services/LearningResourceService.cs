@@ -12,6 +12,11 @@ public interface ILearningResourceService
 
 public class LearningResourceService : ILearningResourceService
 {
+    private const int MaxLiveYouTubeCallsPerHour = 30;
+    private static readonly object QuotaLock = new();
+    private static DateTime _quotaWindowStartUtc = DateTime.UtcNow;
+    private static int _liveCallsInWindow = 0;
+
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _config;
     private readonly IMemoryCache _cache;
@@ -29,6 +34,31 @@ public class LearningResourceService : ILearningResourceService
         _logger = logger;
     }
 
+    private static bool TryConsumeLiveYouTubeQuota()
+    {
+        lock (QuotaLock)
+        {
+            var now = DateTime.UtcNow;
+            if ((now - _quotaWindowStartUtc).TotalHours >= 1.0)
+            {
+                _quotaWindowStartUtc = now;
+                _liveCallsInWindow = 0;
+            }
+
+            if (_liveCallsInWindow >= MaxLiveYouTubeCallsPerHour)
+            {
+                return false;
+            }
+
+            _liveCallsInWindow++;
+            return true;
+        }
+    }
+
+    private static string SanitizeForLog(string value) =>
+        value.Replace("\r", string.Empty, StringComparison.Ordinal)
+             .Replace("\n", string.Empty, StringComparison.Ordinal);
+
     public async Task<List<LearningResource>> GetResourcesAsync(string skill, CancellationToken ct = default)
     {
         var normalized = string.IsNullOrWhiteSpace(skill) ? "C# .NET Minimal APIs" : skill.Trim();
@@ -43,7 +73,7 @@ public class LearningResourceService : ILearningResourceService
                      ?? Environment.GetEnvironmentVariable("YOUTUBE_API_KEY")
                      ?? _config["Google:YouTubeApiKey"];
 
-        if (!string.IsNullOrWhiteSpace(apiKey))
+        if (!string.IsNullOrWhiteSpace(apiKey) && TryConsumeLiveYouTubeQuota())
         {
             try
             {
@@ -61,7 +91,7 @@ public class LearningResourceService : ILearningResourceService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to fetch live YouTube resources for {Skill}, falling back to curated feed.", normalized);
+                _logger.LogWarning(ex, "Failed to fetch live YouTube resources for {Skill}, falling back to curated feed.", SanitizeForLog(normalized));
             }
         }
 
