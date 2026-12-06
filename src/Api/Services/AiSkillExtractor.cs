@@ -97,9 +97,16 @@ public class AiSkillExtractor : IAiSkillExtractor
         };
 
         var jsonPayload = JsonSerializer.Serialize(payload);
+        using var budgetCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budgetCts.CancelAfter(TimeSpan.FromSeconds(15));
 
         foreach (var model in models)
         {
+            if (budgetCts.IsCancellationRequested)
+            {
+                break;
+            }
+
             try
             {
                 var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
@@ -108,14 +115,14 @@ public class AiSkillExtractor : IAiSkillExtractor
                     Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json")
                 };
                 req.Headers.Add("x-goog-api-key", apiKey);
-                using var response = await _httpClient.SendAsync(req, ct);
+                using var response = await _httpClient.SendAsync(req, budgetCts.Token);
 
                 if (!response.IsSuccessStatusCode)
                 {
                     continue;
                 }
 
-                var json = await response.Content.ReadAsStringAsync(ct);
+                var json = await response.Content.ReadAsStringAsync(budgetCts.Token);
                 var parsed = JsonNode.Parse(json);
                 var rawText = parsed?["candidates"]?[0]?["content"]?["parts"]?[0]?["text"]?.GetValue<string>();
 
@@ -143,9 +150,13 @@ public class AiSkillExtractor : IAiSkillExtractor
                     }
                 }
             }
+            catch (OperationCanceledException) when (budgetCts.IsCancellationRequested)
+            {
+                break;
+            }
             catch
             {
-                // try next model
+                // try next model within total budget
             }
         }
 

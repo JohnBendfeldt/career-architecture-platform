@@ -7,6 +7,7 @@ const googleClientId =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
   '94546603563-ji27od7ra7iqkh76o2o90u8504me4dki.apps.googleusercontent.com';
 const GOOGLE_NONCE_STORAGE_KEY = 'cap_google_oauth_nonce';
+const GOOGLE_STATE_STORAGE_KEY = 'cap_google_oauth_state';
 
 async function sha256Hex(input: string): Promise<string> {
   const encoded = new TextEncoder().encode(input);
@@ -90,7 +91,9 @@ export async function signInWithProvider(provider: SupportedOAuthProvider) {
   if (provider === 'google' && googleClientId) {
     try {
       const rawNonce = crypto.randomUUID();
+      const oauthState = crypto.randomUUID();
       sessionStorage.setItem(GOOGLE_NONCE_STORAGE_KEY, rawNonce);
+      sessionStorage.setItem(GOOGLE_STATE_STORAGE_KEY, oauthState);
       const hashedNonce = await sha256Hex(rawNonce);
 
       const params = new URLSearchParams({
@@ -99,6 +102,7 @@ export async function signInWithProvider(provider: SupportedOAuthProvider) {
         response_type: 'id_token',
         scope: 'openid email profile',
         nonce: hashedNonce,
+        state: oauthState,
         prompt: 'select_account',
       });
 
@@ -129,13 +133,16 @@ export async function consumeGoogleIdTokenFromHash(): Promise<void> {
   if (!idToken || params.get('access_token')) return;
 
   const rawNonce = sessionStorage.getItem(GOOGLE_NONCE_STORAGE_KEY);
+  const expectedState = sessionStorage.getItem(GOOGLE_STATE_STORAGE_KEY);
+  const returnedState = params.get('state');
   sessionStorage.removeItem(GOOGLE_NONCE_STORAGE_KEY);
+  sessionStorage.removeItem(GOOGLE_STATE_STORAGE_KEY);
 
   // Clean hash from browser address bar immediately
   window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
 
-  // Reject unsolicited or replayed id_token fragments lacking an active session nonce
-  if (!rawNonce) return;
+  // Reject unsolicited or replayed id_token fragments lacking matching single-use state and nonce
+  if (!rawNonce || !expectedState || !returnedState || returnedState !== expectedState) return;
 
   const client = getOrInitSupabaseClient();
   if (!client) return;

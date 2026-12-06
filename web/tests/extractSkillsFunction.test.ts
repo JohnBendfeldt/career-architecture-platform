@@ -39,6 +39,8 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
   const originalDeployPrimeUrl = process.env.DEPLOY_PRIME_URL;
   const originalDeployUrl = process.env.DEPLOY_URL;
   const originalContext = process.env.CONTEXT;
+  const originalNetlifyDev = process.env.NETLIFY_DEV;
+  const originalAllowLocalhost = process.env.ALLOW_LOCALHOST_ORIGINS;
 
   beforeAll(async () => {
     if (!isFunctionAvailable) return;
@@ -55,6 +57,8 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     delete process.env.DEPLOY_PRIME_URL;
     delete process.env.DEPLOY_URL;
     delete process.env.CONTEXT;
+    delete process.env.NETLIFY_DEV;
+    delete process.env.ALLOW_LOCALHOST_ORIGINS;
     resetRateLimit();
     vi.restoreAllMocks();
   });
@@ -74,6 +78,8 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     restoreEnv('DEPLOY_PRIME_URL', originalDeployPrimeUrl);
     restoreEnv('DEPLOY_URL', originalDeployUrl);
     restoreEnv('CONTEXT', originalContext);
+    restoreEnv('NETLIFY_DEV', originalNetlifyDev);
+    restoreEnv('ALLOW_LOCALHOST_ORIGINS', originalAllowLocalhost);
   });
 
   it('handles OPTIONS preflight for allowed origins including site-scoped HTTPS netlify previews', async () => {
@@ -85,6 +91,9 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     expect(prodPreflight.statusCode).toBe(204);
     expect(prodPreflight.headers['Access-Control-Allow-Origin']).toBe('https://johnbendfeldt.com');
     expect(prodPreflight.headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(prodPreflight.headers['Content-Security-Policy']).toContain("default-src 'none'");
+    expect(prodPreflight.headers['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+    expect(prodPreflight.headers['Permissions-Policy']).toContain('camera=()');
 
     const sitePreflight = await handler({
       httpMethod: 'OPTIONS',
@@ -143,7 +152,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const getRes = await handler({
       httpMethod: 'GET',
       body: null,
-      headers: { origin: 'http://localhost:5173' },
+      headers: { origin: 'https://johnbendfeldt.com' },
     });
     expect(getRes.statusCode).toBe(405);
     expect(JSON.parse(getRes.body).error).toMatch(/Method Not Allowed/i);
@@ -154,7 +163,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const res = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'Senior C# Engineer' }),
-      headers: { origin: 'http://localhost:5173' },
+      headers: { origin: 'https://johnbendfeldt.com' },
     });
     expect(res.statusCode).toBe(503);
   });
@@ -163,21 +172,21 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const hugeBody = await handler({
       httpMethod: 'POST',
       body: 'x'.repeat(20_005),
-      headers: { origin: 'http://localhost:5173' },
+      headers: { origin: 'https://johnbendfeldt.com' },
     });
     expect(hugeBody.statusCode).toBe(413);
 
     const malformedJson = await handler({
       httpMethod: 'POST',
       body: '{not-valid-json',
-      headers: { origin: 'http://localhost:5173' },
+      headers: { origin: 'https://johnbendfeldt.com' },
     });
     expect(malformedJson.statusCode).toBe(400);
 
     const emptyText = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: '' }),
-      headers: { origin: 'http://localhost:5173' },
+      headers: { origin: 'https://johnbendfeldt.com' },
     });
     expect(emptyText.statusCode).toBe(200);
     expect(JSON.parse(emptyText.body)).toEqual({ skills: [] });
@@ -185,7 +194,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const tooLongText = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'A'.repeat(10_001) }),
-      headers: { origin: 'http://localhost:5173' },
+      headers: { origin: 'https://johnbendfeldt.com' },
     });
     expect(tooLongText.statusCode).toBe(400);
   });
@@ -251,15 +260,16 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const res = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'C# developer' }),
-      headers: { origin: 'http://localhost:5173' },
+      headers: { origin: 'https://johnbendfeldt.com' },
     });
 
     expect(res.statusCode).toBe(502);
     expect(JSON.parse(res.body).error).toMatch(/All Gemini model endpoints failed/i);
   });
 
-  it('rejects missing Origin and localhost origins when CONTEXT === production unless HTTPS Referer is allowed', async () => {
-    process.env.CONTEXT = 'production';
+  it('fails closed by default (even when build-only CONTEXT is undefined) rejecting missing Origin and localhost unless HTTPS Referer or NETLIFY_DEV=true', async () => {
+    // CONTEXT is intentionally undefined (matches real Netlify Lambda runtime)
+    expect(process.env.CONTEXT).toBeUndefined();
 
     const missingOriginRes = await handler({
       httpMethod: 'POST',
@@ -270,12 +280,12 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     expect(missingOriginRes.headers['Strict-Transport-Security']).toContain('max-age=31536000');
     expect(missingOriginRes.headers['X-Frame-Options']).toBe('DENY');
 
-    const localhostInProdRes = await handler({
+    const localhostDefaultRes = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'C# .NET 10' }),
       headers: { origin: 'http://localhost:5173' },
     });
-    expect(localhostInProdRes.statusCode).toBe(403);
+    expect(localhostDefaultRes.statusCode).toBe(403);
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -293,6 +303,16 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     });
     expect(validRefererRes.statusCode).toBe(200);
     expect(JSON.parse(validRefererRes.body).skills).toEqual(['C#']);
+
+    // Explicit NETLIFY_DEV=true unlocks local dev origin
+    process.env.NETLIFY_DEV = 'true';
+    const localDevRes = await handler({
+      httpMethod: 'POST',
+      body: JSON.stringify({ text: '' }),
+      headers: { origin: 'http://localhost:5173' },
+    });
+    expect(localDevRes.statusCode).toBe(200);
+    expect(localDevRes.headers['Access-Control-Allow-Origin']).toBe('http://localhost:5173');
   });
 
   it('enforces per-IP sliding-window rate limiting (15 requests/min) with 429 and Retry-After: 60', async () => {

@@ -195,4 +195,18 @@ public class GeoIntegrationAndPrivacyTests : IClassFixture<WebApplicationFactory
         Assert.NotEmpty(parsed.Points);
         Assert.True(parsed.Points.Count <= 1500);
     }
+
+    [Fact]
+    public void FitParserService_HonorsCancellationTokenDuringStreamDecode()
+    {
+        var fitBytes = CreateSyntheticFitBytes();
+        var parser = new FitParserService(new ConfigurationBuilder().AddInMemoryCollection().Build());
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        using var ms = new MemoryStream(fitBytes);
+        var telemetry = parser.ParseFitStream(ms, "Canceled_Ride.fit", cts.Token);
+
+        Assert.Empty(telemetry.Points);
+    }
 }

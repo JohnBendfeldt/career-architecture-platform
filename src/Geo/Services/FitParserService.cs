@@ -8,7 +8,7 @@ namespace CareerPlatform.Geo.Services;
 
 public interface IFitParserService
 {
-    ActivityTelemetry ParseFitStream(Stream fitStream, string fileName);
+    ActivityTelemetry ParseFitStream(Stream fitStream, string fileName, CancellationToken ct = default);
     List<RideSummary> GetPreloadedRides();
     ActivityTelemetry? GetRideById(string id);
     ActivityTelemetry GetSampleRoute();
@@ -20,6 +20,8 @@ public class FitParserService : IFitParserService
     private const string DefaultDevice = "Garmin Forerunner 255 Music";
     private const double DefaultPrivacyRadiusM = 400.0;
     private const int MaxRawTelemetryPoints = 200_000;
+    private const int MaxDecodedFitMessages = 250_000;
+    private const long MaxFitStreamBytes = 15 * 1024 * 1024;
 
     private readonly double? _privacyLat;
     private readonly double? _privacyLon;
@@ -81,32 +83,60 @@ public class FitParserService : IFitParserService
     {
         private readonly Stream _inner;
         private readonly Func<bool> _shouldStop;
+        private readonly long _maxBytes;
+        private readonly CancellationToken _ct;
+        private long _bytesRead;
 
-        public BoundedTelemetryStream(Stream inner, Func<bool> shouldStop)
+        public BoundedTelemetryStream(Stream inner, Func<bool> shouldStop, long maxBytes, CancellationToken ct)
         {
             _inner = inner;
             _shouldStop = shouldStop;
+            _maxBytes = maxBytes;
+            _ct = ct;
         }
+
+        private bool IsStopped => _ct.IsCancellationRequested || _bytesRead >= _maxBytes || _shouldStop();
 
         public override bool CanRead => _inner.CanRead;
         public override bool CanSeek => _inner.CanSeek;
         public override bool CanWrite => false;
-        public override long Length => _inner.Length;
+        public override long Length => Math.Min(_inner.Length, _maxBytes);
 
         public override long Position
         {
-            get => _shouldStop() && _inner.CanSeek ? _inner.Length : _inner.Position;
+            get => IsStopped && _inner.CanSeek ? Length : _inner.Position;
             set => _inner.Position = value;
         }
 
-        public override int Read(byte[] buffer, int offset, int count) =>
-            _shouldStop() ? 0 : _inner.Read(buffer, offset, count);
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (IsStopped) return 0;
+            var remaining = _maxBytes - _bytesRead;
+            var allowed = (int)Math.Min(count, remaining);
+            if (allowed <= 0) return 0;
+            var read = _inner.Read(buffer, offset, allowed);
+            _bytesRead += read;
+            return read;
+        }
 
-        public override int Read(Span<byte> buffer) =>
-            _shouldStop() ? 0 : _inner.Read(buffer);
+        public override int Read(Span<byte> buffer)
+        {
+            if (IsStopped) return 0;
+            var remaining = _maxBytes - _bytesRead;
+            var allowed = (int)Math.Min(buffer.Length, remaining);
+            if (allowed <= 0) return 0;
+            var read = _inner.Read(buffer[..allowed]);
+            _bytesRead += read;
+            return read;
+        }
 
-        public override int ReadByte() =>
-            _shouldStop() ? -1 : _inner.ReadByte();
+        public override int ReadByte()
+        {
+            if (IsStopped) return -1;
+            var b = _inner.ReadByte();
+            if (b != -1) _bytesRead++;
+            return b;
+        }
 
         public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
         public override void Flush() { }
@@ -114,10 +144,11 @@ public class FitParserService : IFitParserService
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    public ActivityTelemetry ParseFitStream(Stream fitStream, string fileName)
+    public ActivityTelemetry ParseFitStream(Stream fitStream, string fileName, CancellationToken ct = default)
     {
         var rawPoints = new List<TelemetryPoint>();
         var annotations = new List<TelemetryAnnotation>();
+        var decodedMessages = 0;
 
         var rawName = Path.GetFileNameWithoutExtension(fileName).Replace('_', ' ').Trim();
         var activityName = SanitizeTelemetryLabel(FormatRideTitle(rawName), "Garmin Ride");
@@ -134,12 +165,20 @@ public class FitParserService : IFitParserService
             var decode = new Decode();
             var broadcaster = new MesgBroadcaster();
 
-            decode.MesgEvent += broadcaster.OnMesg;
+            decode.MesgEvent += (sender, e) =>
+            {
+                decodedMessages++;
+                if (decodedMessages > MaxDecodedFitMessages || ct.IsCancellationRequested)
+                {
+                    return;
+                }
+                broadcaster.OnMesg(sender, e);
+            };
             decode.MesgDefinitionEvent += broadcaster.OnMesgDefinition;
 
             broadcaster.RecordMesgEvent += (sender, e) =>
             {
-                if (rawPoints.Count >= MaxRawTelemetryPoints) return;
+                if (rawPoints.Count >= MaxRawTelemetryPoints || ct.IsCancellationRequested) return;
 
                 var record = new RecordMesg(e.mesg);
                 var latSemicircles = record.GetPositionLat();
@@ -199,7 +238,11 @@ public class FitParserService : IFitParserService
                 }
             };
 
-            using var boundedStream = new BoundedTelemetryStream(fitStream, () => rawPoints.Count >= MaxRawTelemetryPoints);
+            using var boundedStream = new BoundedTelemetryStream(
+                fitStream,
+                () => rawPoints.Count >= MaxRawTelemetryPoints || decodedMessages >= MaxDecodedFitMessages,
+                MaxFitStreamBytes,
+                ct);
             decode.Read(boundedStream);
         }
         catch (Exception)

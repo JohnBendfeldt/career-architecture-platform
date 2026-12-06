@@ -92,11 +92,37 @@ CREATE TABLE IF NOT EXISTS public.user_roles (
 -- Unauthenticated (anon) requests have read-only access strictly to public portfolio rows;
 -- authenticated users can strictly ONLY insert, update, and delete their OWN goal rows.
 -- ------------------------------------------------------------------------------
+REVOKE ALL ON public.profiles FROM PUBLIC;
+REVOKE ALL ON public.goals FROM PUBLIC;
+REVOKE ALL ON public.categories FROM PUBLIC;
+REVOKE ALL ON public.career_entries FROM PUBLIC;
+REVOKE ALL ON public.user_roles FROM PUBLIC;
+
 REVOKE ALL ON public.profiles FROM anon, authenticated;
 REVOKE ALL ON public.goals FROM anon, authenticated;
 REVOKE ALL ON public.categories FROM anon, authenticated;
 REVOKE ALL ON public.career_entries FROM anon, authenticated;
 REVOKE ALL ON public.user_roles FROM anon, authenticated;
+
+-- Ensure CHECK constraints also apply when upgrading pre-existing databases
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_profiles_skills_bounded') THEN
+        ALTER TABLE public.profiles
+            ADD CONSTRAINT chk_profiles_skills_bounded
+            CHECK (jsonb_typeof(skills) = 'array' AND jsonb_array_length(skills) <= 100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_goals_tags_bounded') THEN
+        ALTER TABLE public.goals
+            ADD CONSTRAINT chk_goals_tags_bounded
+            CHECK (jsonb_typeof(tags) = 'array' AND jsonb_array_length(tags) <= 20 AND pg_column_size(tags) <= 4096);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_career_entries_hours_bounded') THEN
+        ALTER TABLE public.career_entries
+            ADD CONSTRAINT chk_career_entries_hours_bounded
+            CHECK (hours > 0 AND hours <= 1000);
+    END IF;
+END $$;
 
 GRANT SELECT ON public.profiles TO anon, authenticated;
 GRANT SELECT ON public.goals TO anon, authenticated;
@@ -215,6 +241,46 @@ CREATE POLICY "Allow users to view own role"
     ON public.user_roles FOR SELECT
     TO authenticated
     USING (auth.uid() = user_id);
+
+-- 5B. PER-USER ROW QUOTA TRIGGERS (Prevents authenticated storage/sequence exhaustion)
+-- ------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.enforce_user_goal_limit()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+    IF NEW.user_id IS NOT NULL AND (SELECT COUNT(*) FROM public.goals WHERE user_id = NEW.user_id) >= 200 THEN
+        RAISE EXCEPTION 'Maximum goal limit (200) exceeded for user';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_user_goal_limit ON public.goals;
+CREATE TRIGGER trg_enforce_user_goal_limit
+    BEFORE INSERT ON public.goals
+    FOR EACH ROW EXECUTE FUNCTION public.enforce_user_goal_limit();
+
+CREATE OR REPLACE FUNCTION public.enforce_user_career_entry_limit()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+    IF NEW.user_id IS NOT NULL AND (SELECT COUNT(*) FROM public.career_entries WHERE user_id = NEW.user_id) >= 1000 THEN
+        RAISE EXCEPTION 'Maximum career entry limit (1000) exceeded for user';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_user_career_entry_limit ON public.career_entries;
+CREATE TRIGGER trg_enforce_user_career_entry_limit
+    BEFORE INSERT ON public.career_entries
+    FOR EACH ROW EXECUTE FUNCTION public.enforce_user_career_entry_limit();
 
 -- 6. AUTOMATIC USER REGISTRATION TRIGGER (Handles GitHub / Google / Azure sign-ins)
 -- ------------------------------------------------------------------------------

@@ -42,6 +42,18 @@ if (args.Contains("--dump-all-rides"))
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.AddServerHeader = false;
+});
+
+builder.Services.AddHsts(options =>
+{
+    options.MaxAge = TimeSpan.FromDays(365);
+    options.IncludeSubDomains = true;
+    options.Preload = true;
+});
+
 // Register FitParserService
 builder.Services.AddScoped<IFitParserService, FitParserService>();
 
@@ -82,46 +94,95 @@ builder.Services.AddRateLimiter(options =>
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 20,
+                PermitLimit = 10,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
 });
 
-// Configure multipart upload limits (up to 50MB for raw high-frequency telemetry files)
+const long maxFitUploadBytes = 15 * 1024 * 1024; // 15 MB
+
+// Configure multipart upload limits (up to 15MB for Garmin .fit binary telemetry files)
 builder.Services.Configure<FormOptions>(options =>
 {
-    options.MultipartBodyLengthLimit = 52428800;
+    options.MultipartBodyLengthLimit = maxFitUploadBytes;
 });
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("10.0.0.0"), 8));
-    options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("172.16.0.0"), 12));
-    options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("192.168.0.0"), 16));
+    var configuredNetworks = builder.Configuration.GetSection("ForwardedHeaders:KnownIPNetworks").Get<string[]>();
+    var configuredProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>();
+
+    if ((configuredNetworks != null && configuredNetworks.Length > 0) ||
+        (configuredProxies != null && configuredProxies.Length > 0))
+    {
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        if (configuredNetworks != null)
+        {
+            foreach (var cidr in configuredNetworks)
+            {
+                if (System.Net.IPNetwork.TryParse(cidr, out var network))
+                {
+                    options.KnownIPNetworks.Add(network);
+                }
+            }
+        }
+        if (configuredProxies != null)
+        {
+            foreach (var proxy in configuredProxies)
+            {
+                if (System.Net.IPAddress.TryParse(proxy, out var ip))
+                {
+                    options.KnownProxies.Add(ip);
+                }
+            }
+        }
+    }
+    else
+    {
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("10.0.0.0"), 8));
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("172.16.0.0"), 12));
+        options.KnownIPNetworks.Add(new System.Net.IPNetwork(System.Net.IPAddress.Parse("192.168.0.0"), 16));
+    }
+
+    if (int.TryParse(builder.Configuration["ForwardedHeaders:ForwardLimit"], out var forwardLimit) && forwardLimit > 0)
+    {
+        options.ForwardLimit = forwardLimit;
+    }
 });
 
 var app = builder.Build();
 
 app.UseForwardedHeaders();
 
+app.Use(async (context, next) =>
+{
+    void ApplyHeaders()
+    {
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        context.Response.Headers["X-Frame-Options"] = "DENY";
+        context.Response.Headers["X-XSS-Protection"] = "0";
+        context.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups";
+        context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=(), payment=()";
+        context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+    }
+
+    context.Response.OnStarting(() =>
+    {
+        ApplyHeaders();
+        return Task.CompletedTask;
+    });
+    ApplyHeaders();
+    await next();
+});
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
 }
-
-app.Use(async (context, next) =>
-{
-    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    context.Response.Headers["X-Frame-Options"] = "DENY";
-    context.Response.Headers["X-XSS-Protection"] = "0";
-    context.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups";
-    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-    context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()";
-    context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
-    await next();
-});
 
 app.UseCors("AllowedOrigins");
 app.UseRateLimiter();
@@ -168,7 +229,7 @@ app.MapPost("/geo/activities", async (HttpRequest request, IFitParserService fit
     var bodySizeFeature = request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
     if (bodySizeFeature is { IsReadOnly: false })
     {
-        bodySizeFeature.MaxRequestBodySize = 52_428_800;
+        bodySizeFeature.MaxRequestBodySize = maxFitUploadBytes;
     }
 
     if (!request.HasFormContentType)
@@ -179,9 +240,9 @@ app.MapPost("/geo/activities", async (HttpRequest request, IFitParserService fit
     var form = await request.ReadFormAsync(ct);
     var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
 
-    if (file == null || file.Length < 14 || file.Length > 52_428_800)
+    if (file == null || file.Length < 14 || file.Length > maxFitUploadBytes)
     {
-        return Results.BadRequest(new { error = "No valid .fit file uploaded (must be between 14 bytes and 50 MB)." });
+        return Results.BadRequest(new { error = "No valid .fit file uploaded (must be between 14 bytes and 15 MB)." });
     }
 
     if (!file.FileName.EndsWith(".fit", StringComparison.OrdinalIgnoreCase))
@@ -203,11 +264,11 @@ app.MapPost("/geo/activities", async (HttpRequest request, IFitParserService fit
     }
     stream.Position = 0;
 
-    var result = fitParser.ParseFitStream(stream, Path.GetFileName(file.FileName));
+    var result = fitParser.ParseFitStream(stream, Path.GetFileName(file.FileName), ct);
 
     return Results.Ok(result);
 })
-.WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(52_428_800))
+.WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(maxFitUploadBytes))
 .RequireRateLimiting("GeoUploadLimit");
 
 app.Run();

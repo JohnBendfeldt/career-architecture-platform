@@ -168,7 +168,7 @@ export class ApiService {
   }
 
   static readonly MAX_GPX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
-  static readonly MAX_FIT_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
+  static readonly MAX_FIT_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
   static readonly MAX_GPX_RENDER_POINTS = 1_500;
 
   static getToken(): string | null {
@@ -229,6 +229,15 @@ export class ApiService {
       avatarUrl: isSafeImageUrl(user.avatarUrl) ? user.avatarUrl : '',
     };
     localStorage.setItem(this.TOKEN_KEY, token);
+    localStorage.setItem(this.USER_KEY, JSON.stringify(safeUser));
+  }
+
+  static setOAuthUserSession(user: User): void {
+    const safeUser: User = {
+      ...user,
+      avatarUrl: isSafeImageUrl(user.avatarUrl) ? user.avatarUrl : '',
+    };
+    localStorage.removeItem(this.TOKEN_KEY);
     localStorage.setItem(this.USER_KEY, JSON.stringify(safeUser));
   }
 
@@ -1787,7 +1796,7 @@ export class ApiService {
     }
 
     if (isFit && file.size > this.MAX_FIT_FILE_BYTES) {
-      throw new Error('Garmin FIT file exceeds the 50 MB maximum upload size.');
+      throw new Error('Garmin FIT file exceeds the 15 MB maximum upload size.');
     }
 
     if (isFit) {
@@ -1906,7 +1915,7 @@ export class ApiService {
         durationMinutes: Math.max(15, Math.round(distKm * 2.4)),
         points,
         annotations: [
-          { id: 1, lat: first.lat, lon: first.lon, title: 'Route Start', text: `Uploaded from ${file.name}`, type: 'start' },
+          { id: 1, lat: first.lat, lon: first.lon, title: 'Route Start', text: `Uploaded from ${cleanName || 'Uploaded GPX Activity'}`, type: 'start' },
           { id: 2, lat: mid.lat, lon: mid.lon, title: 'Midpoint Split', text: `Elevation ${mid.elevation.toFixed(0)}m`, type: 'checkpoint' },
           { id: 3, lat: last.lat, lon: last.lon, title: 'Route Finish', text: `Completed ${distKm.toFixed(1)} km`, type: 'finish' },
         ],

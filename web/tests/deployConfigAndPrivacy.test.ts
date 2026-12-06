@@ -327,9 +327,36 @@ describe('Deployment Gates, Security Headers, RLS & Geospatial Privacy', () => {
       const autoMergeYml = fs.readFileSync(autoMergePath, 'utf-8');
       expect(autoMergeYml).toContain('workflows: ["CI & Deploy Gate"]');
       expect(autoMergeYml).not.toContain('actions/checkout');
+      expect(autoMergeYml).toContain('head_repository.full_name == github.repository');
+      expect(autoMergeYml).toContain('.head.repo.full_name == $repo');
       expect(autoMergeYml).toContain('/minor-and-patch-');
+      expect(autoMergeYml).toContain('startswith(".github/workflows/")');
+      expect(autoMergeYml).toContain('.commit.verification.verified != true');
+      expect(autoMergeYml).not.toContain('index("automerge")');
       expect(autoMergeYml).toContain('--match-head-commit');
       expect(autoMergeYml).toContain('--delete-branch');
+
+      const azurePipelines = fs.readFileSync(path.join(repoRoot, 'azure-pipelines.yml'), 'utf-8');
+      expect((azurePipelines.match(/set -euo pipefail/g) || []).length).toBeGreaterThanOrEqual(2);
     }
   );
+
+  it('hardens nginx.conf, _redirects, CSP Supabase pinning, and web/Dockerfile least privilege', () => {
+    const nginxConf = fs.readFileSync(path.join(webRoot, 'nginx.conf'), 'utf-8');
+    expect(nginxConf).toContain('Strict-Transport-Security');
+    expect(nginxConf).toContain('upgrade-insecure-requests');
+    expect(nginxConf).not.toContain('http://localhost:5000');
+    expect(nginxConf).not.toContain('*.supabase.co');
+
+    const redirects = fs.readFileSync(path.join(webRoot, 'public', '_redirects'), 'utf-8');
+    const apiIdx = redirects.search(/^\/api\/\*\s/m);
+    const geoIdx = redirects.search(/^\/geo\/\*\s/m);
+    const spaIdx = redirects.search(/^\/\*\s/m);
+    expect(apiIdx).toBeGreaterThan(-1);
+    expect(geoIdx).toBeGreaterThan(-1);
+    expect(spaIdx).toBeGreaterThan(Math.max(apiIdx, geoIdx));
+
+    const dockerfile = fs.readFileSync(path.join(webRoot, 'Dockerfile'), 'utf-8');
+    expect(dockerfile).not.toContain('/etc/nginx/conf.d /usr/share/nginx/html');
+  });
 });

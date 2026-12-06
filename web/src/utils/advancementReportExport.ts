@@ -140,6 +140,7 @@ export function exportPrintableAnnualSummary(options: {
   if (!win) {
     return false;
   }
+  win.opener = null;
 
   const categoriesHtml =
     categories.length > 0
