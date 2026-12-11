@@ -150,21 +150,74 @@ export function App() {
     }
   };
 
-  // Keep browser URL and document.title synced with active profile & workspace mode
+  // Keep browser URL, document.title, canonical, robots, and OG tags synced with active route
   useEffect(() => {
+    const syncHeadMeta = (opts: {
+      title: string;
+      description: string;
+      canonical: string;
+      robots: string;
+    }) => {
+      document.title = opts.title;
+
+      const setMeta = (selector: string, attr: 'content' | 'href', value: string) => {
+        const el = document.querySelector(selector);
+        if (el) el.setAttribute(attr, value);
+      };
+
+      setMeta('meta[name="description"]', 'content', opts.description);
+      setMeta('meta[name="robots"]', 'content', opts.robots);
+      setMeta('link[rel="canonical"]', 'href', opts.canonical);
+      setMeta('meta[property="og:url"]', 'content', opts.canonical);
+      setMeta('meta[property="og:title"]', 'content', opts.title);
+      setMeta('meta[property="og:description"]', 'content', opts.description);
+      setMeta('meta[name="twitter:title"]', 'content', opts.title);
+      setMeta('meta[name="twitter:description"]', 'content', opts.description);
+    };
+
+    const ROOT_TITLE = 'John Bendfeldt | Senior Software Engineer — .NET 10, React & Cloud Architecture';
+    const ROOT_DESCRIPTION =
+      'John Bendfeldt — Senior Software Engineer & Full-Stack Developer in Austin, TX with 9+ years building enterprise SaaS in .NET (Core, 6, 10), C#, React, TypeScript, and cloud microservices.';
+    const ROOT_ROBOTS = 'index, follow, max-image-preview:large, max-snippet:-1';
+
     if (legalTab === 'privacy') {
-      document.title = 'Privacy Policy — Career Architecture Platform (CAP / BJB)';
+      syncHeadMeta({
+        title: 'Privacy Policy — John Bendfeldt | Career Architecture Platform',
+        description:
+          'Privacy Policy for johnbendfeldt.com (Career Architecture Platform). Minimal data collection, client-side telemetry parsing, and OAuth transparency.',
+        canonical: 'https://johnbendfeldt.com/privacy',
+        robots: 'noindex, follow',
+      });
       return;
     }
     if (legalTab === 'terms') {
-      document.title = 'Terms of Service — Career Architecture Platform (CAP / BJB)';
+      syncHeadMeta({
+        title: 'Terms of Service — John Bendfeldt | Career Architecture Platform',
+        description:
+          'Terms of Service for johnbendfeldt.com (Career Architecture Platform), an interactive engineering portfolio and personal career sandbox by John Bendfeldt.',
+        canonical: 'https://johnbendfeldt.com/terms',
+        robots: 'noindex, follow',
+      });
       return;
     }
 
     if (workspaceMode === 'personal' && customProfile) {
-      document.title = `${customProfile.name} | ${customProfile.headline} — Career Architecture`;
+      const slug = customProfile.vanitySlug || ApiService.toVanitySlug(customProfile.name);
+      syncHeadMeta({
+        title: `${customProfile.name} | ${customProfile.headline} — Career Architecture`,
+        description: `Personal career architecture workspace for ${customProfile.name} on johnbendfeldt.com.`,
+        canonical: `https://johnbendfeldt.com/profile/${slug}`,
+        robots: 'noindex, follow',
+      });
     } else {
-      document.title = 'John Bendfeldt | Senior Software Engineer — .NET 10, React & Cloud Architecture';
+      const normalizedPath = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+      const isRootPortfolioPath = normalizedPath === '/';
+      syncHeadMeta({
+        title: ROOT_TITLE,
+        description: ROOT_DESCRIPTION,
+        canonical: 'https://johnbendfeldt.com/',
+        robots: isRootPortfolioPath ? ROOT_ROBOTS : 'noindex, follow',
+      });
     }
 
     if (!user) return;
@@ -182,6 +235,22 @@ export function App() {
       window.history.replaceState({}, '', '/');
     }
   }, [workspaceMode, customProfile, user, legalTab]);
+
+  // Keep legal modal state aligned with browser Back/Forward navigation
+  useEffect(() => {
+    const onPopState = () => {
+      const p = window.location.pathname.toLowerCase();
+      if (p === '/privacy' || p === '/privacy/') {
+        setLegalTab('privacy');
+      } else if (p === '/terms' || p === '/terms/' || p === '/tos') {
+        setLegalTab('terms');
+      } else {
+        setLegalTab(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const handleOpenLegal = (tab: LegalTab) => {
     setLegalTab(tab);

@@ -5,5 +5,8 @@
 /api/*                 https://gateway-careerplatform.azurewebsites.net/api/:splat         200!
 /geo/*                 https://gateway-careerplatform.azurewebsites.net/geo/:splat         200!
 
+# Canonicalize legacy /tos alias to /terms
+/tos                   /terms                                                              301!
+
 # SPA Routing Fallback for all client-side pages
 /*                     /index.html                                                         200

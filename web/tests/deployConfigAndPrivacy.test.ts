@@ -200,7 +200,8 @@ describe('Deployment Gates, Security Headers, RLS & Geospatial Privacy', () => {
     expect(indexHtml).toMatch(/<meta name="keywords" content="[^"]*Senior Software Engineer[^"]*Senior Software Developer[^"]*" \/>/);
     expect(indexHtml).toContain('rel="me" href="https://github.com/JohnBendfeldt"');
     expect(indexHtml).toContain('rel="me" href="https://www.linkedin.com/in/johnbendfeldt"');
-    expect(indexHtml).toContain('<noscript>');
+    expect(indexHtml).not.toContain('<noscript>');
+    expect(indexHtml).toMatch(/<div id="root">[\s\S]*<h1>John F\. Bendfeldt — Senior Software Engineer<\/h1>[\s\S]*<\/div>/);
 
     const ldMatch = indexHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
     expect(ldMatch, 'Missing JSON-LD structured data block in web/index.html').not.toBeNull();

@@ -38,9 +38,10 @@ export const Navbar: React.FC<NavbarProps> = ({
     : 'JB';
 
   const isPersonal = workspaceMode === 'personal' && !!activeProfile;
+  const headerTitle = isPersonal ? activeProfile.name : 'John Bendfeldt';
   const headerSubtitle = isPersonal
-    ? `BY JOHN BENDFELDT // ${activeProfile.name.toUpperCase()}`
-    : 'BY JOHN BENDFELDT';
+    ? `CAREER ARCHITECTURE // BY JOHN BENDFELDT`
+    : 'SENIOR SOFTWARE ENGINEER · .NET 10 & REACT';
   const navGithubUrl = isPersonal
     ? sanitizeExternalUrl(activeProfile.githubUrl, 'https://github.com')
     : 'https://github.com/JohnBendfeldt';
@@ -57,8 +58,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="navbar-brand">
           <img
             src="/capbjb-logo.svg"
-            alt="Career Architecture Platform by John Bendfeldt (CAP/BJB)"
-            title="CAP / BJB — Career Architecture Platform • By John Bendfeldt"
+            alt="John Bendfeldt — Senior Software Engineer (CAP/BJB)"
+            title="John Bendfeldt — Senior Software Engineer · Career Architecture Platform (CAP / BJB)"
             style={{
               width: '40px',
               height: '40px',
@@ -77,7 +78,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 color: 'var(--text-primary)',
                 lineHeight: 1.2
               }}>
-                Career Architecture Platform
+                {headerTitle}
               </span>
             </div>
             <p style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', margin: '2px 0 0 0', letterSpacing: '0.02em', lineHeight: 1.3 }}>
@@ -279,14 +280,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="btn-primary navbar-signin-btn"
+                className="btn-secondary navbar-signin-btn navbar-signin-subtle"
                 id="btn-open-login"
-                style={{ padding: '7px 14px', fontSize: '0.8125rem', gap: '6px' }}
+                style={{ padding: '6px 12px', fontSize: '0.8rem', gap: '6px' }}
                 aria-label="Sign In / Build Your Own"
-                title="Sign in with GitHub, Google, or Microsoft to create or edit your own profile"
+                title="Sign in with GitHub, Google, or Microsoft to build your own career profile"
               >
                 <LogIn size={14} aria-hidden="true" />
-                <span className="nav-signin-full">Sign In / Build Your Own</span>
+                <span className="nav-signin-full">Sign In</span>
                 <span className="nav-signin-short" aria-hidden="true">Sign In</span>
               </button>
             )}

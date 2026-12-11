@@ -46,7 +46,7 @@ describe('UI Components, Modals & Sanitization Boundaries', () => {
   });
 
   describe('Navbar', () => {
-    it('renders public sign-in trigger, toggles theme, and starts micro-tour', () => {
+    it('leads with portfolio identity, renders subtle secondary sign-in trigger, toggles theme, and starts micro-tour', () => {
       const onOpenLogin = vi.fn();
       const onStartTour = vi.fn();
       const onToggleTheme = vi.fn();
@@ -62,7 +62,13 @@ describe('UI Components, Modals & Sanitization Boundaries', () => {
         />
       );
 
-      fireEvent.click(screen.getByText('Sign In / Build Your Own'));
+      expect(screen.getByText('John Bendfeldt')).toBeDefined();
+      expect(screen.getByText('SENIOR SOFTWARE ENGINEER · .NET 10 & REACT')).toBeDefined();
+
+      const signInBtn = screen.getByRole('button', { name: /Sign In \/ Build Your Own/i });
+      expect(signInBtn.className).toContain('btn-secondary');
+      expect(signInBtn.className).not.toContain('btn-primary');
+      fireEvent.click(signInBtn);
       expect(onOpenLogin).toHaveBeenCalledTimes(1);
 
       fireEvent.click(screen.getByLabelText('Toggle visual theme'));
@@ -92,7 +98,7 @@ describe('UI Components, Modals & Sanitization Boundaries', () => {
 
       // Initials "AA" rendered instead of unsafe javascript: avatar
       expect(screen.getByLabelText('Alex Architect').textContent).toBe('AA');
-      expect(screen.getByText('BY JOHN BENDFELDT // ALEX ARCHITECT')).toBeDefined();
+      expect(screen.getByText('CAREER ARCHITECTURE // BY JOHN BENDFELDT')).toBeDefined();
 
       const ghLink = document.getElementById('btn-nav-github') as HTMLAnchorElement;
       const liLink = document.getElementById('btn-nav-linkedin') as HTMLAnchorElement;

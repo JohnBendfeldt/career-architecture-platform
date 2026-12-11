@@ -170,9 +170,116 @@ function geminiDevPlugin(): Plugin {
   };
 }
 
+function seoRoutesPlugin(): Plugin {
+  const BASE_URL = 'https://johnbendfeldt.com';
+  const UTILITY_ROUTES = [
+    {
+      path: '/privacy',
+      title: 'Privacy Policy — John Bendfeldt | Career Architecture Platform',
+      description:
+        'Privacy Policy for johnbendfeldt.com (Career Architecture Platform). Minimal data collection, client-side telemetry parsing, and OAuth transparency.',
+      heading: 'Privacy Policy — Career Architecture Platform',
+      summary:
+        'The Career Architecture Platform (johnbendfeldt.com) is an interactive engineering portfolio and personal career sandbox created by John Bendfeldt, designed around minimal data collection and client-side transparency.',
+    },
+    {
+      path: '/terms',
+      title: 'Terms of Service — John Bendfeldt | Career Architecture Platform',
+      description:
+        'Terms of Service for johnbendfeldt.com (Career Architecture Platform), an interactive engineering portfolio and personal career sandbox by John Bendfeldt.',
+      heading: 'Terms of Service — Career Architecture Platform',
+      summary:
+        'Terms of Service governing access to John Bendfeldt\'s engineering portfolio and optional personal career sandbox at johnbendfeldt.com.',
+    },
+  ];
+
+  const escapeHtml = (value: string) =>
+    value
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  return {
+    name: 'seo-routes-plugin',
+    apply: 'build',
+    closeBundle() {
+      const distDir = path.resolve(import.meta.dirname, 'dist');
+      const indexPath = path.join(distDir, 'index.html');
+      if (!fs.existsSync(indexPath)) return;
+
+      const template = fs.readFileSync(indexPath, 'utf-8');
+
+      for (const route of UTILITY_ROUTES) {
+        const canonicalUrl = `${BASE_URL}${route.path}`;
+        const escapedTitle = escapeHtml(route.title);
+        const escapedDesc = escapeHtml(route.description);
+
+        const html = template
+          .replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${escapedTitle}</title>`)
+          .replace(
+            /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+            () => `<meta name="description" content="${escapedDesc}" />`
+          )
+          .replace(
+            /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+            () => `<meta name="robots" content="noindex, follow" />`
+          )
+          .replace(
+            /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+            () => `<link rel="canonical" href="${canonicalUrl}" />`
+          )
+          .replace(
+            /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+            () => `<meta property="og:url" content="${canonicalUrl}" />`
+          )
+          .replace(
+            /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+            () => `<meta property="og:title" content="${escapedTitle}" />`
+          )
+          .replace(
+            /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+            () => `<meta property="og:description" content="${escapedDesc}" />`
+          )
+          .replace(
+            /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+            () => `<meta name="twitter:title" content="${escapedTitle}" />`
+          )
+          .replace(
+            /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+            () => `<meta name="twitter:description" content="${escapedDesc}" />`
+          )
+          .replace(
+            /<div id="root">[\s\S]*?<\/div>(\s*<\/body>)/i,
+            (_match, closingBody: string) => `<div id="root">
+      <main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,-apple-system,sans-serif;line-height:1.6;color:#141413;">
+        <h1>${escapeHtml(route.heading)}</h1>
+        <p>${escapeHtml(route.summary)}</p>
+        <p><a href="/">Return to John Bendfeldt's Engineering Portfolio</a></p>
+      </main>
+    </div>${closingBody}`
+          );
+
+        const outFile = path.join(distDir, route.path.replace(/^\/+/, ''), 'index.html');
+        fs.mkdirSync(path.dirname(outFile), { recursive: true });
+        fs.writeFileSync(outFile, html, 'utf-8');
+      }
+
+      const distSitemapPath = path.join(distDir, 'sitemap.xml');
+      if (fs.existsSync(distSitemapPath)) {
+        const today = new Date().toISOString().slice(0, 10);
+        const sitemapXml = fs
+          .readFileSync(distSitemapPath, 'utf-8')
+          .replace(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g, `<lastmod>${today}</lastmod>`);
+        fs.writeFileSync(distSitemapPath, sitemapXml, 'utf-8');
+      }
+    }
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), geminiDevPlugin()],
+  plugins: [react(), geminiDevPlugin(), seoRoutesPlugin()],
   build: {
     rolldownOptions: {
       output: {

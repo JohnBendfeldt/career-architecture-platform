@@ -859,6 +859,19 @@ main:focus {
   align-items: center;
 }
 
+.navbar-signin-subtle {
+  background: transparent;
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.navbar-signin-subtle:hover:not(:disabled) {
+  background: var(--bg-inset);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
 .nav-signin-short,
 .hero-resume-short,
 .hero-gh-short,
