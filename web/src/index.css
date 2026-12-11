@@ -984,7 +984,7 @@ main:focus {
   flex-wrap: wrap;
 }
 
-/* Deployments 6-Column Editorial Magazine Grid (2 Flagship + 3 Balanced Cards) */
+/* Deployments 6-Column Editorial Magazine Grid (Balanced 3x2 for 6 Cards, 2+3 for 5 Cards) */
 .deployments-editorial-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1270,7 +1270,7 @@ main:focus {
     grid-column: span 1;
   }
 
-  .deployments-editorial-grid > .deployment-card:nth-child(5) {
+  .deployments-editorial-grid:not(.deployments-editorial-grid-6) > .deployment-card:nth-child(5) {
     grid-column: 1 / -1;
   }
 }

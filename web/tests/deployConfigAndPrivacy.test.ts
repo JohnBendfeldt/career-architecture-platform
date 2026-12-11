@@ -215,7 +215,13 @@ describe('Deployment Gates, Security Headers, RLS & Geospatial Privacy', () => {
     expect(sameAs).toContain('https://github.com/JohnBendfeldt');
     expect(sameAs).toContain('https://www.linkedin.com/in/johnbendfeldt');
     expect(sameAs).toContain('https://basiclanguage.school/');
+    expect(sameAs).toContain('https://datacentersinfo.com/');
     expect(sameAs).toContain('https://jbfit.studio/');
+
+    const dciNode = ldJson['@graph'].find((node) => node.name === 'DataCentersInfo');
+    expect(dciNode).toBeDefined();
+    expect(dciNode?.url).toBe('https://datacentersinfo.com/');
+    expect(dciNode?.sameAs).toBe('https://github.com/JohnBendfeldt/datacentersinfo');
 
     const jbfitNode = ldJson['@graph'].find((node) => node.name === 'Just Believe Fitness');
     expect(jbfitNode).toBeDefined();

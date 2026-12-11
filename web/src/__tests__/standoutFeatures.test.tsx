@@ -379,7 +379,7 @@ describe('Standout Features — Telemetry, Command Palette, Architecture Explore
     expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('valid Garmin binary'), 'error');
   });
 
-  it('showcases Just Believe Fitness (jbfit.studio) in the 5-card editorial grid and hydrates default profile/goals synchronously', async () => {
+  it('showcases DataCentersInfo (datacentersinfo.com) and Just Believe Fitness (jbfit.studio) in the 6-card editorial grid and hydrates default profile/goals synchronously', async () => {
     const onOpenArchitecture = vi.fn();
     const { container } = render(
       <main>
@@ -389,7 +389,21 @@ describe('Standout Features — Telemetry, Command Palette, Architecture Explore
 
     await expectZeroAxe(container);
 
-    expect(container.querySelector('.deployments-editorial-grid')).not.toBeNull();
+    expect(container.querySelector('.deployments-editorial-grid.deployments-editorial-grid-6')).not.toBeNull();
+    expect(container.querySelectorAll('.deployment-card')).toHaveLength(6);
+
+    expect(screen.getByText('DataCentersInfo')).toBeDefined();
+    const dciLink = screen.getByRole('link', { name: /Launch Global Atlas/i }) as HTMLAnchorElement;
+    expect(dciLink.href).toBe('https://datacentersinfo.com/');
+    expect(dciLink.getAttribute('rel')).toContain('noopener');
+    expect(screen.getAllByText(/datacentersinfo\.com/i)).toHaveLength(1);
+
+    const dciRepoLink = screen.getByRole('link', {
+      name: /View DataCentersInfo source code on GitHub/i,
+    }) as HTMLAnchorElement;
+    expect(dciRepoLink.href).toBe('https://github.com/JohnBendfeldt/datacentersinfo');
+    expect(dciRepoLink.getAttribute('rel')).toContain('noopener');
+
     expect(screen.getByText('Just Believe Fitness')).toBeDefined();
     expect(container.textContent).not.toMatch(/private TypeScript/i);
     const jbfitLink = screen.getByRole('link', { name: /Launch Studio App/i }) as HTMLAnchorElement;

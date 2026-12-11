@@ -310,10 +310,10 @@ export function exportPrintableResume(options?: {
     ${
       mode === 'portfolio'
         ? `<div class="skills-grid">
-            <div><strong>Languages &amp; Databases:</strong> C#, JavaScript (Vanilla/ES6+), TypeScript, HTML/CSS, SQL, PostgreSQL, SQL Server</div>
-            <div><strong>Frameworks &amp; Libraries:</strong> .NET (Core, 6, 10), React, Node.js, Vite, YARP Microservice Gateways</div>
+            <div><strong>Languages &amp; Databases:</strong> C#, JavaScript (Vanilla/ES6+), TypeScript, Python, HTML/CSS, SQL, PostgreSQL, SQL Server, SQLite</div>
+            <div><strong>Frameworks &amp; Libraries:</strong> .NET (Core, 6, 10), React, Node.js, Vite, MapLibre GL JS, YARP Microservice Gateways</div>
             <div><strong>Cloud, DevOps &amp; AI Tooling:</strong> Git, Docker, Azure DevOps, CI/CD Pipelines, GitHub Copilot, Claude Code &amp; Gemini CLI</div>
-            <div><strong>Methodologies &amp; Testing:</strong> Agile/Scrum, Test-Driven Development (TDD), xUnit, Vitest, Playwright</div>
+            <div><strong>Methodologies &amp; Testing:</strong> Agile/Scrum, Test-Driven Development (TDD), xUnit, Vitest, Playwright, Pytest</div>
           </div>`
         : `<div class="skills-grid"><div>${escapeHtml((prof.skills || []).join(' • '))}</div></div>`
     }
@@ -336,6 +336,16 @@ export function exportPrintableResume(options?: {
             <ul>
               <li>Built a high-performance PWA supporting 210 bidirectional language pairs across 15 languages with 14,400+ neural audio assets, offline caching, and Supabase cloud sync.</li>
               <li>Engineered interactive active-recall quizzes with custom virtual keyboards (Cyrillic, Arabic, Indic) and 1,000+ automated Vitest/Playwright tests.</li>
+            </ul>
+          </div>
+          <div class="job">
+            <div class="job-header">
+              <div><span class="job-role">DataCentersInfo (datacentersinfo.com)</span><span class="job-company"> — Creator &amp; Full-Stack Engineer</span></div>
+              <div class="job-meta">Global Data Center Atlas • Open Source</div>
+            </div>
+            <ul>
+              <li>Engineered an open-source Global Data Center Atlas mapping 7,100+ facilities across 140 countries using React, TypeScript, Vite, and MapLibre GL JS with worldwide address-to-nearest distance lookup, Resistant vs. Welcoming WebGL heat maps, water stress basins, and grid bottleneck overlays (github.com/JohnBendfeldt/datacentersinfo).</li>
+              <li>Built an automated weekly Python ETL pipeline and SQLite/REST API computing a 4-pillar Community Reception Index (CRI) from 1,526+ civic actions, 46 national &amp; 50-state policies, 20 verified polls, and Reddit/news sentiment, exporting GeoJSON and 169 pre-rendered regional pages with Pytest coverage.</li>
             </ul>
           </div>
           <div class="job">
