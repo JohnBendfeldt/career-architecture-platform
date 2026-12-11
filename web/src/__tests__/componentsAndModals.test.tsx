@@ -258,6 +258,13 @@ describe('UI Components, Modals & Sanitization Boundaries', () => {
       const { rerender } = render(<ResumeTimeline workspaceMode="portfolio" />);
       expect(screen.getByText('Professional Experience & Credentials')).toBeDefined();
       expect(screen.getByText('Technical Skills & Methodologies')).toBeDefined();
+      expect(screen.getByText('DataCentersInfo')).toBeDefined();
+      const dciResumeLink = screen.getByRole('link', { name: /datacentersinfo\.com/i }) as HTMLAnchorElement;
+      expect(dciResumeLink.href).toBe('https://datacentersinfo.com/');
+      const dciResumeRepo = screen.getByRole('link', {
+        name: /View DataCentersInfo source code on GitHub/i,
+      }) as HTMLAnchorElement;
+      expect(dciResumeRepo.href).toBe('https://github.com/JohnBendfeldt/datacentersinfo');
 
       rerender(<ResumeTimeline workspaceMode="personal" userName="Alex" profile={sampleProfile} />);
       fireEvent.click(screen.getByText('Add Role / Experience'));
@@ -340,6 +347,9 @@ describe('UI Components, Modals & Sanitization Boundaries', () => {
   describe('RecruiterScorecard, LearningResourceList & ElevationProfileChart', () => {
     it('evaluates portfolio skill match accuracy and renders RecruiterScorecard', () => {
       expect(evaluatePortfolioSkillMatch('C# .NET 10').matched).toBe(true);
+      const pyMatch = evaluatePortfolioSkillMatch('Python & MapLibre GL JS');
+      expect(pyMatch.matched).toBe(true);
+      expect(pyMatch.evidence).toContain('datacentersinfo.com');
       expect(evaluatePortfolioSkillMatch('Rust Embedded Kernel').matched).toBe(false);
 
       render(<RecruiterScorecard extractedSkills={['C# .NET 10', 'React 19', 'Rust Kernel']} />);

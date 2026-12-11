@@ -186,6 +186,25 @@ export const VerifiedDeployments: React.FC<VerifiedDeploymentsProps> = ({
       linkText: 'Inspect Live Landing Page'
     },
     {
+      id: 'datacentersinfo',
+      category: 'Global Geospatial Atlas',
+      title: 'DataCentersInfo',
+      domain: 'datacentersinfo.com',
+      url: 'https://datacentersinfo.com',
+      githubUrl: 'https://github.com/JohnBendfeldt/datacentersinfo',
+      organization: 'Open-Source Global Atlas & CRI Pipeline',
+      badgeColor: 'badge-cyan',
+      verificationBadge: '7,100+ Facilities Across 140 Countries',
+      description: 'Open-source Global Data Center Atlas & Community Reception Index mapping 7,100+ sites across 140 countries with worldwide address-distance lookup, MapLibre GL JS Resistant vs. Welcoming WebGL heat maps, and water/grid overlays.',
+      verificationDetails: {
+        metaTag: '7,100+ Sites • 140 Countries • Weekly Python ETL',
+        consoleLog: 'MapLibre GL JS + Python SQLite Pipeline • 1,526+ Civic Actions • 169 Regional Pages'
+      },
+      tags: ['React', 'TypeScript', 'MapLibre GL', 'Python ETL', 'SQLite'],
+      note: 'Open-source interactive atlas and automated weekly data pipeline scoring local policies, polls, and sentiment.',
+      linkText: 'Launch Global Atlas'
+    },
+    {
       id: 'just-believe-fitness',
       category: 'Indoor Cycling PWA',
       title: 'Just Believe Fitness',
@@ -245,7 +264,8 @@ export const VerifiedDeployments: React.FC<VerifiedDeploymentsProps> = ({
   ];
 
   const activeDeployments = workspaceMode === 'personal' ? personalProjects : portfolioDeployments;
-  const useEditorialGrid = workspaceMode !== 'personal' && activeDeployments.length === 5;
+  const useEditorialGrid = workspaceMode !== 'personal' && activeDeployments.length >= 5;
+  const isSixCardGrid = useEditorialGrid && activeDeployments.length === 6;
 
   return (
     <section aria-labelledby="deployments-heading" style={{ marginBottom: '44px' }}>
@@ -279,9 +299,9 @@ export const VerifiedDeployments: React.FC<VerifiedDeploymentsProps> = ({
         )}
       </div>
 
-      <div className={useEditorialGrid ? 'deployments-editorial-grid' : 'responsive-card-grid'}>
+      <div className={useEditorialGrid ? `deployments-editorial-grid${isSixCardGrid ? ' deployments-editorial-grid-6' : ''}` : 'responsive-card-grid'}>
         {activeDeployments.map((item, idx) => {
-          const isFlagship = useEditorialGrid && idx < 2;
+          const isFlagship = useEditorialGrid && !isSixCardGrid && idx < 2;
           const cardIndex = String(idx + 1).padStart(2, '0');
           return (
             <article

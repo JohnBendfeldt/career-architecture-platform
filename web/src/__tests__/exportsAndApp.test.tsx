@@ -124,6 +124,31 @@ describe('GPX/PDF Exporters & Full App Integration', () => {
       expect(writtenHtml).toContain('C# &lt;script&gt;');
     });
 
+    it('includes DataCentersInfo (datacentersinfo.com) in portfolio printable resume export', () => {
+      let writtenHtml = '';
+      const mockPopup = {
+        opener: window as unknown,
+        document: {
+          open: vi.fn(),
+          write: vi.fn((html: string) => {
+            writtenHtml += html;
+          }),
+          close: vi.fn(),
+          getElementById: vi.fn(() => null),
+        },
+        print: vi.fn(),
+      };
+
+      vi.spyOn(window, 'open').mockReturnValue(mockPopup as unknown as Window);
+
+      exportPrintableResume({ workspaceMode: 'portfolio' });
+
+      expect(mockPopup.opener).toBeNull();
+      expect(writtenHtml).toContain('DataCentersInfo (datacentersinfo.com)');
+      expect(writtenHtml).toContain('github.com/JohnBendfeldt/datacentersinfo');
+      expect(writtenHtml).toContain('7,100+ facilities across 140 countries');
+    });
+
     it('falls back to window.print() if popup window is blocked', () => {
       vi.spyOn(window, 'open').mockReturnValue(null);
       const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});

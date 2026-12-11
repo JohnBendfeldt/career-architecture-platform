@@ -18,25 +18,31 @@ export function evaluatePortfolioSkillMatch(skill: string): SkillMatchResult {
   if (s.includes('react') || s.includes('typescript') || s.includes('javascript') || s.includes('vite') || s.includes('html') || s.includes('css') || s.includes('frontend') || s.includes('node')) {
     return {
       matched: true,
-      evidence: 'Verified in Production (9+ yrs): React 19, TypeScript, Vite & ES6+ across enterprise SaaS, Basic Language School PWA (basiclanguage.school), Just Believe Fitness PWA (jbfit.studio), and the country-province-data npm package.'
+      evidence: 'Verified in Production (9+ yrs): React 19, TypeScript, Vite & ES6+ across enterprise SaaS, Basic Language School PWA (basiclanguage.school), DataCentersInfo (datacentersinfo.com), Just Believe Fitness PWA (jbfit.studio), and the country-province-data npm package.'
     };
   }
   if (s.includes('sql') || s.includes('postgres') || s.includes('database') || s.includes('supabase') || s.includes('sqlite')) {
     return {
       matched: true,
-      evidence: 'Verified in Production (9+ yrs): SQL Server, PostgreSQL & Supabase schema architecture, Row-Level Security (RLS), and high-volume financial/membership query optimization.'
+      evidence: 'Verified in Production (9+ yrs): SQL Server, PostgreSQL, SQLite & Supabase schema architecture, Row-Level Security (RLS), automated global ETL databases (datacentersinfo.com), and high-volume query optimization.'
+    };
+  }
+  if (s.includes('python') || s.includes('maplibre') || s.includes('geospatial') || s.includes('gis') || s.includes('geojson') || s.includes('etl') || s.includes('leaflet')) {
+    return {
+      matched: true,
+      evidence: 'Verified in Production: Built DataCentersInfo (datacentersinfo.com) — an automated weekly Python ETL/SQLite pipeline & MapLibre GL JS WebGL atlas across 7,100+ global facilities — plus Garmin FIT/Leaflet telemetry mapping.'
     };
   }
   if (s.includes('ci/cd') || s.includes('devops') || s.includes('azure') || s.includes('docker') || s.includes('git') || s.includes('pipeline') || s.includes('cloud')) {
     return {
       matched: true,
-      evidence: 'Verified in Production: Multi-stage Docker builds, Azure DevOps & GitHub Actions CI/CD pipelines, and cloud microservice deployments.'
+      evidence: 'Verified in Production: Multi-stage Docker builds, Azure DevOps & GitHub Actions CI/CD pipelines, automated weekly data pipelines, and cloud microservice deployments.'
     };
   }
-  if (s.includes('legacy') || s.includes('moderniz') || s.includes('saas') || s.includes('architect') || s.includes('agile') || s.includes('scrum') || s.includes('test') || s.includes('tdd')) {
+  if (s.includes('legacy') || s.includes('moderniz') || s.includes('saas') || s.includes('architect') || s.includes('agile') || s.includes('scrum') || s.includes('test') || s.includes('tdd') || s.includes('pytest')) {
     return {
       matched: true,
-      evidence: 'Verified in Production (9+ yrs): Modernizing large-scale legacy SaaS codebases with 1,000+ automated Vitest, Playwright, and xUnit integration tests.'
+      evidence: 'Verified in Production (9+ yrs): Modernizing large-scale legacy SaaS codebases with 1,000+ automated Vitest, Playwright, xUnit, and Pytest integration tests.'
     };
   }
   if (s.includes('ai') || s.includes('llm') || s.includes('gemini') || s.includes('claude') || s.includes('copilot') || s.includes('agent')) {

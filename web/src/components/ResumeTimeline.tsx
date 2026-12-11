@@ -43,6 +43,19 @@ const PORTFOLIO_PROJECTS = [
     badges: ['PWA', '210 Language Pairs', '14,400+ Audio Assets', 'Supabase Cloud Sync', 'Vitest & Playwright (1,000+ Tests)', 'Custom Keyboards']
   },
   {
+    title: 'DataCentersInfo',
+    domain: 'datacentersinfo.com',
+    url: 'https://datacentersinfo.com',
+    githubUrl: 'https://github.com/JohnBendfeldt/datacentersinfo',
+    role: 'Creator & Full-Stack Engineer',
+    description: 'Open-source Global Data Center Atlas & Community Reception Index mapping 7,100+ data centers across 140 countries with worldwide address-distance lookup, WebGL heat maps, and automated weekly data pipelines.',
+    bullets: [
+      'Engineered an open-source Global Data Center Atlas mapping 7,100+ facilities across 140 countries with worldwide address-to-nearest distance lookup (Nominatim/Photon), MapLibre GL JS diverging WebGL heat maps, and overlays for 1,526+ civic actions, WRI Aqueduct water stress basins, and grid bottleneck zones.',
+      'Built an automated weekly Python ETL pipeline and SQLite/REST architecture computing a 4-pillar Community Reception Index (CRI) from civic filings, 46 national & 50-state policies, 20 verified polls, and Reddit/local news sentiment, exporting GeoJSON and 169 pre-rendered regional pages with Pytest coverage.'
+    ],
+    badges: ['React & TypeScript', 'MapLibre GL JS', 'Python ETL Pipeline', 'SQLite & REST API', '7,100+ Global Sites', 'Pytest']
+  },
+  {
     title: 'Just Believe Fitness',
     domain: 'jbfit.studio',
     url: 'https://jbfit.studio',
@@ -87,11 +100,11 @@ const PORTFOLIO_CERTIFICATIONS = [
 const PORTFOLIO_SKILLS = [
   {
     category: 'Languages',
-    items: ['C#', 'JavaScript (Vanilla/ES6+)', 'TypeScript', 'HTML/CSS', 'SQL', 'PostgreSQL']
+    items: ['C#', 'JavaScript (Vanilla/ES6+)', 'TypeScript', 'Python', 'HTML/CSS', 'SQL', 'PostgreSQL', 'SQLite']
   },
   {
     category: 'Frameworks & Libraries',
-    items: ['.NET (Core, 6, 10)', 'React', 'Node.js', 'Vite']
+    items: ['.NET (Core, 6, 10)', 'React', 'Node.js', 'Vite', 'MapLibre GL JS']
   },
   {
     category: 'Tools & DevOps',
