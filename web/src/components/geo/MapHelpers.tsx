@@ -55,12 +55,43 @@ export const createTelemetryCursorIcon = () => {
   });
 };
 
+type LeafletMapWithInternals = L.Map & {
+  _animatingZoom?: boolean;
+  _sizeTimer?: number;
+  _mapPane?: HTMLElement;
+};
+
 export const MapUpdater: React.FC<{ points: { lat: number; lon: number }[] }> = ({ points }) => {
   const map = useMap();
   const lastSignatureRef = useRef<string>('');
 
   useEffect(() => {
+    const cancelPendingTransitions = () => {
+      const internalMap = map as LeafletMapWithInternals;
+      // Leaflet 1.9.4 deletes _mapPane in Map.remove() without resetting
+      // _animatingZoom or clearing the 250ms _onZoomTransitionEnd fallback
+      // timer scheduled by _animateZoom(). Clearing _animatingZoom makes any
+      // in-flight timer return early instead of reading _leaflet_pos on
+      // an undefined _mapPane after unmount.
+      internalMap._animatingZoom = false;
+      if (internalMap._sizeTimer !== undefined) {
+        window.clearTimeout(internalMap._sizeTimer);
+        internalMap._sizeTimer = undefined;
+      }
+    };
+
+    map.once('unload', cancelPendingTransitions);
+    return () => {
+      map.off('unload', cancelPendingTransitions);
+      cancelPendingTransitions();
+    };
+  }, [map]);
+
+  useEffect(() => {
     if (!points || points.length === 0) return;
+    const internalMap = map as LeafletMapWithInternals;
+    if (!internalMap._mapPane) return;
+
     const first = points[0];
     const mid = points[Math.floor(points.length / 2)];
     const last = points[points.length - 1];
@@ -68,10 +99,20 @@ export const MapUpdater: React.FC<{ points: { lat: number; lon: number }[] }> = 
     if (lastSignatureRef.current === signature) {
       return;
     }
+    const isInitialFit = lastSignatureRef.current === '';
     lastSignatureRef.current = signature;
 
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
     const bounds = L.latLngBounds(points.map((p) => [p.lat, p.lon]));
-    map.fitBounds(bounds, { padding: [52, 52], maxZoom: 13, animate: true });
+    map.fitBounds(bounds, {
+      padding: [52, 52],
+      maxZoom: 13,
+      animate: !isInitialFit && !prefersReducedMotion,
+    });
   }, [points, map]);
 
   return null;

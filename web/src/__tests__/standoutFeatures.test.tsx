@@ -21,6 +21,9 @@ import { AdvancementInsightsPanel } from '../components/goals/AdvancementInsight
 import { RecruiterScorecard, buildRecruiterMatchBrief } from '../components/ai/RecruiterScorecard';
 import { ResumeTimeline } from '../components/ResumeTimeline';
 import { ToastContainer } from '../components/ui/ToastContainer';
+import { MapContainer, useMap } from 'react-leaflet';
+import type L from 'leaflet';
+import { MapUpdater } from '../components/geo/MapHelpers';
 import { GeospatialMapTab } from '../components/GeospatialMapTab';
 import { VerifiedDeployments } from '../components/VerifiedDeployments';
 import { ApiService } from '../services/api';
@@ -444,6 +447,59 @@ describe('Standout Features — Telemetry, Command Palette, Architecture Explore
       JSON.stringify({ ...defaultProfile, headline: 'Principal Cloud Architect' })
     );
     expect(ApiService.getDefaultPortfolioProfile().headline).toBe('Principal Cloud Architect');
+  });
+
+  it('cancels pending Leaflet zoom transitions when MapUpdater unmounts so delayed _onZoomTransitionEnd timers never crash', () => {
+    type LeafletInternalMap = L.Map & {
+      _animatingZoom?: boolean;
+      _animateToCenter?: L.LatLng;
+      _animateToZoom?: number;
+      _onZoomTransitionEnd?: () => void;
+    };
+
+    let capturedMap: LeafletInternalMap | null = null;
+    const MapCapture = () => {
+      capturedMap = useMap() as LeafletInternalMap;
+      return null;
+    };
+
+    const routeA = [
+      { lat: 30.25, lon: -97.75 },
+      { lat: 30.35, lon: -97.65 },
+    ];
+    const routeB = [
+      { lat: 30.40, lon: -97.90 },
+      { lat: 30.55, lon: -97.70 },
+    ];
+
+    const { rerender, unmount } = render(
+      <MapContainer center={[30.25, -97.75]} zoom={11} style={{ height: '300px', width: '300px' }}>
+        <MapCapture />
+        <MapUpdater points={routeA} />
+      </MapContainer>
+    );
+
+    expect(capturedMap).not.toBeNull();
+    const mapInstance = capturedMap!;
+    const fitBoundsSpy = vi.spyOn(mapInstance, 'fitBounds');
+
+    rerender(
+      <MapContainer center={[30.25, -97.75]} zoom={11} style={{ height: '300px', width: '300px' }}>
+        <MapCapture />
+        <MapUpdater points={routeB} />
+      </MapContainer>
+    );
+    expect(fitBoundsSpy).toHaveBeenCalledTimes(1);
+
+    // Simulate an in-flight Leaflet 1.9.4 zoom transition right before React unmounts the map
+    mapInstance._animatingZoom = true;
+    mapInstance._animateToCenter = mapInstance.getCenter();
+    mapInstance._animateToZoom = 13;
+
+    unmount();
+
+    expect(mapInstance._animatingZoom).toBe(false);
+    expect(() => mapInstance._onZoomTransitionEnd?.()).not.toThrow();
   });
 });
 
