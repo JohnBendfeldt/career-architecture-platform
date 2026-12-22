@@ -14,34 +14,29 @@ public class TokenService : ITokenService
 {
     private readonly IConfiguration _config;
     private readonly IHostEnvironment _env;
+    private readonly IJwtSigningKeyProvider? _keyProvider;
 
-    public TokenService(IConfiguration config, IHostEnvironment env)
+    public TokenService(
+        IConfiguration config,
+        IHostEnvironment env,
+        IJwtSigningKeyProvider? keyProvider = null)
     {
         _config = config;
         _env = env;
+        _keyProvider = keyProvider;
     }
 
     public string GenerateGuestToken()
     {
-        var configuredSecret = _config["Jwt:Secret"];
-        if (string.IsNullOrWhiteSpace(configuredSecret) && !_env.IsDevelopment())
-        {
-            throw new InvalidOperationException("Jwt:Secret must be configured in non-Development environments.");
-        }
-        var secret = string.IsNullOrWhiteSpace(configuredSecret)
-            ? "SuperSecretCareerArchitectureDemoJwtSigningKey2026!LongEnoughForSha256"
-            : configuredSecret;
-        if (Encoding.UTF8.GetByteCount(secret) < 32)
-        {
-            throw new InvalidOperationException("Jwt:Secret must be at least 32 bytes (256 bits) for HMAC-SHA256.");
-        }
+        var key = _keyProvider?.SigningKey
+            ?? new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
+                JwtSigningKeyProvider.ResolveAndValidateSecret(_config, _env)));
         var issuer = _config["Jwt:Issuer"] ?? "CareerPlatform.Api";
         var audience = _config["Jwt:Audience"] ?? "CareerPlatform.Web";
         var expiryHours = int.TryParse(_config["Jwt:ExpiryHours"], out var hours)
             ? Math.Clamp(hours, 1, 168)
             : 24;
 
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new[]

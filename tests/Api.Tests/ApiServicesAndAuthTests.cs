@@ -1,15 +1,18 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using CareerPlatform.Api.Models;
 using CareerPlatform.Api.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -20,7 +23,6 @@ namespace CareerPlatform.Api.Tests;
 
 public class ApiServicesAndAuthTests : IClassFixture<IsolatedApiFactory>
 {
-    private const string DevJwtSecret = "SuperSecretCareerArchitectureDemoJwtSigningKey2026!LongEnoughForSha256";
     private readonly IsolatedApiFactory _factory;
 
     public ApiServicesAndAuthTests(IsolatedApiFactory factory)
@@ -28,9 +30,12 @@ public class ApiServicesAndAuthTests : IClassFixture<IsolatedApiFactory>
         _factory = factory;
     }
 
-    private static string MintAdminJwt()
+    private SymmetricSecurityKey GetFactorySigningKey() =>
+        _factory.Services.GetRequiredService<IJwtSigningKeyProvider>().SigningKey;
+
+    private string MintAdminJwt()
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(DevJwtSecret));
+        var key = GetFactorySigningKey();
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var claims = new[]
         {
@@ -147,11 +152,11 @@ public class ApiServicesAndAuthTests : IClassFixture<IsolatedApiFactory>
             var ytJson = """
             {
               "items": [{
-                "id": { "videoId": "abc123xyz" },
+                "id": { "videoId": "abc123xyz01" },
                 "snippet": {
                   "title": "C# &amp; .NET 10 Architecture",
                   "channelTitle": "DotNet Channel",
-                  "thumbnails": { "high": { "url": "https://i.ytimg.com/vi/abc123xyz/hqdefault.jpg" } }
+                  "thumbnails": { "high": { "url": "https://i.ytimg.com/vi/abc123xyz01/hqdefault.jpg" } }
                 }
               }]
             }
@@ -178,7 +183,7 @@ public class ApiServicesAndAuthTests : IClassFixture<IsolatedApiFactory>
         Assert.Single(second);
         Assert.Equal(1, callCount);
         Assert.Equal("C# & .NET 10 Architecture", first[0].Title);
-        Assert.Equal("https://www.youtube.com/watch?v=abc123xyz", first[0].Url);
+        Assert.Equal("https://www.youtube.com/watch?v=abc123xyz01", first[0].Url);
 
         // Curated fallbacks without API key
         var emptyConfig = new ConfigurationBuilder().AddInMemoryCollection().Build();
@@ -293,11 +298,11 @@ public class ApiServicesAndAuthTests : IClassFixture<IsolatedApiFactory>
             var ytJson = """
             {
               "items": [{
-                "id": { "videoId": "vid999" },
+                "id": { "videoId": "vid99900001" },
                 "snippet": {
                   "title": "Secure HttpClient Patterns",
                   "channelTitle": "Security Channel",
-                  "thumbnails": { "high": { "url": "https://i.ytimg.com/vi/vid999/hqdefault.jpg" } }
+                  "thumbnails": { "high": { "url": "https://i.ytimg.com/vi/vid99900001/hqdefault.jpg" } }
                 }
               }]
             }
@@ -329,7 +334,7 @@ public class ApiServicesAndAuthTests : IClassFixture<IsolatedApiFactory>
     [Fact]
     public async Task RequireWriteAccess_RejectsNonAdminAuthenticatedTokens_AndValidatesStrictGoalEnums()
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(DevJwtSecret));
+        var key = GetFactorySigningKey();
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var nonAdminToken = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
             issuer: "CareerPlatform.Api",
@@ -371,6 +376,169 @@ public class ApiServicesAndAuthTests : IClassFixture<IsolatedApiFactory>
         // Expanded CSV formula injection neutralization
         Assert.StartsWith("'", AdvancementSpreadsheetService.SanitizeCsvCell("|calc"));
         Assert.StartsWith("\"'", AdvancementSpreadsheetService.SanitizeCsvCell("\n=SUM(A1:A2)"));
+    }
+
+    [Theory]
+    [InlineData("SuperSecretCareerArchitectureDemoJwtSigningKey2026!LongEnoughForSha256")]
+    [InlineData("this-is-a-placeholder-jwt-secret-key-over-32-chars")]
+    [InlineData("your-secret-production-signing-key-value-32-bytes")]
+    [InlineData("change-this-secret-before-deploying-to-production")]
+    [InlineData("${JWT_SECRET_ENV_VAR_UNEXPANDED_32_BYTES_LONG}")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public void JwtSigningKeyProvider_RejectsWeakPlaceholderAndLowEntropySecretsInProduction(string weakSecret)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Jwt:Secret"] = weakSecret })
+            .Build();
+        var prodEnv = new FakeHostEnvironment { EnvironmentName = Environments.Production };
+
+        Assert.Throws<InvalidOperationException>(() => new JwtSigningKeyProvider(config, prodEnv));
+    }
+
+    [Fact]
+    public void JwtSigningKeyProvider_GeneratesSharedEphemeralKeyInDevelopment_WhenUnconfigured()
+    {
+        var emptyConfig = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        var devEnv = new FakeHostEnvironment { EnvironmentName = Environments.Development };
+
+        var first = JwtSigningKeyProvider.ResolveAndValidateSecret(emptyConfig, devEnv);
+        var second = JwtSigningKeyProvider.ResolveAndValidateSecret(emptyConfig, devEnv);
+
+        Assert.Equal(first, second);
+        Assert.True(Encoding.UTF8.GetByteCount(first) >= 32);
+        Assert.DoesNotContain("SuperSecret", first, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AiSkillExtractor_EnforcesGlobalHourlyGeminiQuota_AndFallsBackLocally()
+    {
+        AiSkillExtractor.ResetGeminiQuotaForTesting();
+        try
+        {
+            int upstreamCalls = 0;
+            var handler = new StubHttpMessageHandler(_ =>
+            {
+                upstreamCalls++;
+                var payload = """
+                {
+                  "candidates": [{
+                    "content": {
+                      "parts": [{ "text": "{\"skills\": [\"Gemini Live Skill\"]}" }]
+                    }
+                  }]
+                }
+                """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                };
+            });
+
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Gemini:ApiKey"] = "unit-test-gemini-secret",
+                    ["Gemini:MaxCallsPerHour"] = "1"
+                })
+                .Build();
+
+            var extractor = new AiSkillExtractor(new HttpClient(handler), config, NullLogger<AiSkillExtractor>.Instance);
+
+            var first = await extractor.ExtractSkillsAsync("Experienced in Docker and Kubernetes");
+            Assert.Contains("Gemini Live Skill", first);
+            Assert.Equal(1, upstreamCalls);
+
+            // Second call exceeds hourly quota -> falls back locally without hitting Gemini
+            var second = await extractor.ExtractSkillsAsync("Experienced in Docker and Kubernetes");
+            Assert.Equal(1, upstreamCalls);
+            Assert.Contains("Docker & Containerization", second);
+            Assert.Contains("Kubernetes & Cloud Native", second);
+        }
+        finally
+        {
+            AiSkillExtractor.ResetGeminiQuotaForTesting();
+        }
+    }
+
+    [Fact]
+    public async Task LearningResourceService_ValidatesVideoIdFormat_AndRejectsUntrustedThumbnails()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            var ytJson = """
+            {
+              "items": [
+                {
+                  "id": { "videoId": "../../evil" },
+                  "snippet": {
+                    "title": "Malicious ID",
+                    "channelTitle": "Bad",
+                    "thumbnails": { "high": { "url": "https://i.ytimg.com/vi/abc/hqdefault.jpg" } }
+                  }
+                },
+                {
+                  "id": { "videoId": "validId1234" },
+                  "snippet": {
+                    "title": "Legitimate Video With Untrusted Thumb",
+                    "channelTitle": "Good Channel",
+                    "thumbnails": { "high": { "url": "https://evil.example.com/tracker.png" } }
+                  }
+                }
+              ]
+            }
+            """;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(ytJson, Encoding.UTF8, "application/json")
+            };
+        });
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["YouTube:ApiKey"] = "yt-test-key" })
+            .Build();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var service = new LearningResourceService(
+            new HttpClient(handler),
+            config,
+            cache,
+            NullLogger<LearningResourceService>.Instance);
+
+        var results = await service.GetResourcesAsync("AppSec Validation");
+        Assert.Single(results);
+        Assert.Equal("https://www.youtube.com/watch?v=validId1234", results[0].Url);
+        Assert.Equal(string.Empty, results[0].ThumbnailUrl);
+    }
+
+    [Fact]
+    public void AdvancementSpreadsheetService_NeutralizesFormulaPayloadsInXlsxInlineCells()
+    {
+        var entries = new List<CareerEntryDto>
+        {
+            new(1, "=CMD|' /C calc'!A0", "   =HYPERLINK(\"https://evil.example\",\"click\")", "2026-01-01", "2026-01-01", 2m, 1, "+DangerousCat", null, "\uFEFF=1+1", DateTime.UtcNow, null),
+            new(2, "-2+3", "@SUM(A1:A2)", "2026-01-02", "2026-01-02", 1m, 1, "|pipe", null, "\t=evil", DateTime.UtcNow, null)
+        };
+
+        var workbookBytes = AdvancementSpreadsheetService.BuildCareerDevelopmentWorkbook("Engineer", 55m, 2026, entries);
+        using var ms = new MemoryStream(workbookBytes);
+        using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+        var sheetEntry = archive.GetEntry("xl/worksheets/sheet1.xml");
+        Assert.NotNull(sheetEntry);
+
+        using var reader = new StreamReader(sheetEntry.Open(), Encoding.UTF8);
+        var doc = XDocument.Parse(reader.ReadToEnd());
+        var cellValues = doc.Descendants()
+            .Where(e => e.Name.LocalName == "t")
+            .Select(e => e.Value)
+            .ToList();
+
+        Assert.Contains("'=CMD|' /C calc'!A0", cellValues);
+        Assert.Contains("'   =HYPERLINK(\"https://evil.example\",\"click\")", cellValues);
+        Assert.Contains("'+DangerousCat", cellValues);
+        Assert.Contains("'\uFEFF=1+1", cellValues);
+        Assert.Contains("'-2+3", cellValues);
+        Assert.Contains("'@SUM(A1:A2)", cellValues);
+        Assert.Contains("'|pipe", cellValues);
+        Assert.Contains("'\t=evil", cellValues);
     }
 
     private sealed class FakeHostEnvironment : IHostEnvironment

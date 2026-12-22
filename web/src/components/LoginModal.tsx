@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Shield, ArrowRight, KeyRound, AlertCircle, X } from 'lucide-react';
+import { Shield, ArrowRight, AlertCircle, X } from 'lucide-react';
 import { GithubIcon, LinkedinIcon } from './Icons';
 import { ModalDialog } from './ui/ModalDialog';
 import { ApiService } from '../services/api';
 import {
   getOrInitSupabaseClient,
-  setSupabaseAnonKey,
   signInWithProvider,
   type SupportedOAuthProvider
 } from '../services/supabase';
@@ -21,7 +20,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess, onClose,
   const [isLoading, setIsLoading] = useState(false);
   const [oauthError, setOauthError] = useState<string | null>(null);
   const [pendingProvider, setPendingProvider] = useState<SupportedOAuthProvider | null>(null);
-  const [anonKeyInput, setAnonKeyInput] = useState('');
 
   // Reset loading state when returning via browser Back button (bfcache / pageshow / focus)
   useEffect(() => {
@@ -72,7 +70,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess, onClose,
       } else {
         window.clearTimeout(safetyTimer);
         setOauthError(
-          `Live OAuth requires your Supabase Anon/Publishable Key (VITE_SUPABASE_ANON_KEY) for project xudbpjhloclfrirzexhu. Paste it below to launch live ${provider === 'azure' ? 'Microsoft' : provider} OAuth, or use the simulated session.`
+          `Live OAuth requires your Supabase Anon/Publishable Key (VITE_SUPABASE_ANON_KEY) to be configured at build time for project xudbpjhloclfrirzexhu. Use the simulated ${provider === 'azure' ? 'Microsoft' : provider} session below to explore the workspace.`
         );
         setIsLoading(false);
       }
@@ -80,16 +78,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess, onClose,
       window.clearTimeout(safetyTimer);
       setOauthError(err?.message || 'Unexpected OAuth initialization error');
       setIsLoading(false);
-    }
-  };
-
-  const handleSaveKeyAndRetry = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!anonKeyInput.trim()) return;
-    setSupabaseAnonKey(anonKeyInput.trim());
-    setOauthError(null);
-    if (pendingProvider) {
-      await handleOAuthSignIn(pendingProvider);
     }
   };
 
@@ -264,41 +252,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess, onClose,
             textAlign: 'left'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: pendingProvider ? '12px' : '0' }}>
             <AlertCircle size={18} color="var(--accent-crimson)" aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
             <div style={{ fontSize: '0.82rem', color: 'var(--text-primary)', lineHeight: 1.45 }}>
               {oauthError}
             </div>
           </div>
-
-          <form onSubmit={handleSaveKeyAndRetry} style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '10px' }}>
-            <label htmlFor="supabase-anon-key-input" className="sr-only">
-              Supabase anon or publishable key
-            </label>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <input
-                id="supabase-anon-key-input"
-                type="text"
-                value={anonKeyInput}
-                onChange={(e) => setAnonKeyInput(e.target.value)}
-                placeholder="Paste Supabase anon/publishable key (eyJ... or sb_...)"
-                className="form-input"
-                style={{
-                  flex: '1 1 220px',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '0.78rem'
-                }}
-              />
-              <button
-                type="submit"
-                className="btn-primary"
-                style={{ padding: '8px 14px', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
-              >
-                <KeyRound size={14} aria-hidden="true" />
-                <span>Launch Live OAuth</span>
-              </button>
-            </div>
-          </form>
 
           {pendingProvider && (
             <button

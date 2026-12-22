@@ -8,6 +8,8 @@ using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 using CareerPlatform.Api.Models;
+using CareerPlatform.Api.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
@@ -191,11 +193,9 @@ public class ApiIntegrationTests : IClassFixture<IsolatedApiFactory>
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    private const string TestJwtSecret = "SuperSecretCareerArchitectureDemoJwtSigningKey2026!LongEnoughForSha256";
-
-    private static string CreateNonGuestAdminToken()
+    private string CreateNonGuestAdminToken()
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestJwtSecret));
+        var key = _factory.Services.GetRequiredService<IJwtSigningKeyProvider>().SigningKey;
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new[]

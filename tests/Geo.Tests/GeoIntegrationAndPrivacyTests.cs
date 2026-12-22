@@ -209,4 +209,75 @@ public class GeoIntegrationAndPrivacyTests : IClassFixture<WebApplicationFactory
 
         Assert.Empty(telemetry.Points);
     }
+
+    [Fact]
+    public void FitParserService_TailTrimStopsOutsideRadius_PreservingPostMidRidePointsOutsideGeofence()
+    {
+        const double DegreeToSemicircle = 2147483648.0 / 180.0;
+        const double HomeLat = 30.27470;
+        const double HomeLon = -97.74040;
+        var startUtc = new SysDateTime(2026, 9, 2, 13, 0, 0, DateTimeKind.Utc);
+
+        // Route: starts at home (2 pts) -> rides far north (3 pts) -> passes briefly by home mid-ride (2 pts)
+        // -> rides far south (4 pts) -> finishes far south (outside geofence).
+        var coords = new (double Lat, double Lon)[]
+        {
+            (HomeLat, HomeLon),
+            (HomeLat + 0.0005, HomeLon),
+            (HomeLat + 0.015, HomeLon),
+            (HomeLat + 0.020, HomeLon),
+            (HomeLat + 0.018, HomeLon),
+            (HomeLat + 0.0004, HomeLon), // mid-ride pass near home (< 500m)
+            (HomeLat + 0.0002, HomeLon), // mid-ride pass near home (< 500m)
+            (HomeLat - 0.015, HomeLon),  // post mid-ride outside geofence (must be preserved!)
+            (HomeLat - 0.020, HomeLon),
+            (HomeLat - 0.025, HomeLon),
+            (HomeLat - 0.030, HomeLon)
+        };
+
+        using var ms = new MemoryStream();
+        var encoder = new Encode(ProtocolVersion.V20);
+        encoder.Open(ms);
+
+        var fileId = new FileIdMesg();
+        fileId.SetType(Dynastream.Fit.File.Activity);
+        fileId.SetManufacturer(Manufacturer.Garmin);
+        fileId.SetTimeCreated(new FitDateTime(startUtc));
+        encoder.Write(fileId);
+
+        for (int i = 0; i < coords.Length; i++)
+        {
+            var record = new RecordMesg();
+            record.SetPositionLat((int)Math.Round(coords[i].Lat * DegreeToSemicircle));
+            record.SetPositionLong((int)Math.Round(coords[i].Lon * DegreeToSemicircle));
+            record.SetEnhancedAltitude(160f + i);
+            record.SetTimestamp(new FitDateTime(startUtc.AddMinutes(i * 3)));
+            encoder.Write(record);
+        }
+
+        var session = new SessionMesg();
+        session.SetTotalDistance(8000f);
+        session.SetTotalAscent(50);
+        encoder.Write(session);
+        encoder.Close();
+
+        var geofenceConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Geo:PrivacyLat"] = HomeLat.ToString(CultureInfo.InvariantCulture),
+                ["Geo:PrivacyLon"] = HomeLon.ToString(CultureInfo.InvariantCulture),
+                ["Geo:PrivacyRadiusM"] = "500"
+            })
+            .Build();
+
+        var parser = new FitParserService(geofenceConfig);
+        using var readStream = new MemoryStream(ms.ToArray());
+        var telemetry = parser.ParseFitStream(readStream, "Mid_Ride_Pass_Through.fit");
+
+        // All 7 exterior points (3 north + 4 south) must be preserved; all 4 interior points must be excluded
+        Assert.Equal(7, telemetry.Points.Count);
+        Assert.Contains(telemetry.Points, p => p.Lat < HomeLat - 0.025);
+        Assert.All(telemetry.Points, p =>
+            Assert.True(HaversineMeters(p.Lat, p.Lon, HomeLat, HomeLon) >= 500.0));
+    }
 }

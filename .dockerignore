@@ -1,0 +1,30 @@
+# Version control and local secrets
+.git
+.gitignore
+.env
+.env.*
+**/.env
+**/.env.*
+**/appsettings.Local.json
+
+# Local databases and raw GPS telemetry files
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.sqlite
+**/*.sqlite3
+**/*.fit
+
+# Build outputs, caches, and dependencies
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/coverage
+**/TestResults
+.vs
+.vscode
+.idea
+*.user
+*.suo
+*.log

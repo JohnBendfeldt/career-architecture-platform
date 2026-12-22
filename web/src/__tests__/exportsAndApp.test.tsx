@@ -57,8 +57,8 @@ describe('GPX/PDF Exporters & Full App Integration', () => {
     });
   });
 
-  describe('exportPrintableResume XSS & Tabnabbing Protection', () => {
-    it('validates experience items and escapes HTML payloads in printable resume popup', () => {
+  describe('exportPrintableResume & exportPrintableAnnualSummary Safe DOM Construction', () => {
+    it('validates experience items and constructs printable resume via safe DOM APIs without document.write()', () => {
       expect(isValidExperienceItem(null)).toBe(false);
       expect(isValidExperienceItem({ company: 'Acme', role: 'Dev' })).toBe(false);
       expect(
@@ -70,17 +70,11 @@ describe('GPX/PDF Exporters & Full App Integration', () => {
         })
       ).toBe(true);
 
-      let writtenHtml = '';
+      const popupDoc = document.implementation.createHTMLDocument('');
+      const writeSpy = vi.spyOn(popupDoc, 'write');
       const mockPopup = {
         opener: window as unknown,
-        document: {
-          open: vi.fn(),
-          write: vi.fn((html: string) => {
-            writtenHtml += html;
-          }),
-          close: vi.fn(),
-          getElementById: vi.fn(() => null),
-        },
+        document: popupDoc,
         print: vi.fn(),
       };
 
@@ -116,26 +110,21 @@ describe('GPX/PDF Exporters & Full App Integration', () => {
       });
 
       expect(mockPopup.opener).toBeNull();
-      expect(writtenHtml).not.toContain('<script>evil()</script>');
-      expect(writtenHtml).not.toContain('<img src=x onerror=alert(1)>');
-      expect(writtenHtml).not.toContain('<svg onload=alert(2)>');
-      expect(writtenHtml).toContain('&lt;img src=x onerror=alert(1)&gt;');
-      expect(writtenHtml).toContain('&lt;svg onload=alert(2)&gt;');
-      expect(writtenHtml).toContain('C# &lt;script&gt;');
+      expect(writeSpy).not.toHaveBeenCalled();
+      expect(popupDoc.querySelectorAll('script, img, svg')).toHaveLength(0);
+      expect(popupDoc.body.textContent).toContain('<img src=x onerror=alert(1)>');
+      expect(popupDoc.body.textContent).toContain('<svg onload=alert(2)>');
+      expect(popupDoc.body.textContent).toContain('C# <script>');
+      expect(popupDoc.body.innerHTML).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      expect(popupDoc.body.innerHTML).toContain('&lt;svg onload=alert(2)&gt;');
     });
 
     it('includes DataCentersInfo (datacentersinfo.com) in portfolio printable resume export', () => {
-      let writtenHtml = '';
+      const popupDoc = document.implementation.createHTMLDocument('');
+      const writeSpy = vi.spyOn(popupDoc, 'write');
       const mockPopup = {
         opener: window as unknown,
-        document: {
-          open: vi.fn(),
-          write: vi.fn((html: string) => {
-            writtenHtml += html;
-          }),
-          close: vi.fn(),
-          getElementById: vi.fn(() => null),
-        },
+        document: popupDoc,
         print: vi.fn(),
       };
 
@@ -144,9 +133,74 @@ describe('GPX/PDF Exporters & Full App Integration', () => {
       exportPrintableResume({ workspaceMode: 'portfolio' });
 
       expect(mockPopup.opener).toBeNull();
-      expect(writtenHtml).toContain('DataCentersInfo (datacentersinfo.com)');
-      expect(writtenHtml).toContain('github.com/JohnBendfeldt/datacentersinfo');
-      expect(writtenHtml).toContain('7,100+ facilities across 140 countries');
+      expect(writeSpy).not.toHaveBeenCalled();
+      expect(popupDoc.body.textContent).toContain('DataCentersInfo (datacentersinfo.com)');
+      expect(popupDoc.body.textContent).toContain('github.com/JohnBendfeldt/datacentersinfo');
+      expect(popupDoc.body.textContent).toContain('7,100+ facilities across 140 countries');
+    });
+
+    it('constructs printable annual report safely without document.write() and neutralizes XSS payloads', async () => {
+      const { exportPrintableAnnualSummary } = await import('../utils/advancementReportExport');
+      const popupDoc = document.implementation.createHTMLDocument('');
+      const writeSpy = vi.spyOn(popupDoc, 'write');
+      const mockPopup = {
+        opener: window as unknown,
+        document: popupDoc,
+        print: vi.fn(),
+      };
+
+      vi.spyOn(window, 'open').mockReturnValue(mockPopup as unknown as Window);
+
+      const ok = exportPrintableAnnualSummary({
+        profileName: '<script>alert("xss")</script>',
+        selectedYear: 2026,
+        progress: {
+          year: 2026,
+          completedHours: 10,
+          annualGoalHours: 55,
+          percentComplete: 18,
+          expectedProgressPercent: 27,
+          totalEntries: 1,
+          isOnTrack: false,
+          quarterLabel: 'Q1',
+        },
+        entries: [
+          {
+            id: 1,
+            title: '<img src=x onerror=alert(1)>',
+            description: '<svg onload=alert(2)>',
+            startDate: '2026-02-01',
+            endDate: '2026-02-01',
+            hours: 10,
+            categoryId: 1,
+            category: 'Security',
+            goalId: 1,
+            goalTitle: '<b>Goal</b>',
+            createdAt: '2026-02-01T00:00:00Z',
+            updatedAt: null,
+          },
+        ],
+        goals: [
+          {
+            id: 1,
+            title: '<script>bad()</script>',
+            description: 'desc',
+            category: 'Technical',
+            progress: 50,
+            targetDate: '2026-12-31',
+            status: 'InProgress',
+            tags: [],
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      });
+
+      expect(ok).toBe(true);
+      expect(mockPopup.opener).toBeNull();
+      expect(writeSpy).not.toHaveBeenCalled();
+      expect(popupDoc.querySelectorAll('script, img, svg')).toHaveLength(0);
+      expect(popupDoc.body.textContent).toContain('<img src=x onerror=alert(1)>');
+      expect(popupDoc.body.innerHTML).toContain('&lt;script&gt;alert("xss")&lt;/script&gt;');
     });
 
     it('falls back to window.print() if popup window is blocked', () => {

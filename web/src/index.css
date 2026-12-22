@@ -2100,3 +2100,12 @@ main:focus {
     font-size: 0.78rem !important;
   }
 }
+
+.ssr-fallback-main {
+  max-width: 760px;
+  margin: 40px auto;
+  padding: 0 20px;
+  font-family: system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
+  color: #141413;
+}

@@ -45,7 +45,10 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.AddServerHeader = false;
+    options.Limits.MaxRequestBodySize = 16 * 1024 * 1024; // 16 MB (allows 15 MB .fit upload + multipart overhead)
 });
+
+builder.Services.AddProblemDetails();
 
 builder.Services.AddHsts(options =>
 {
@@ -85,10 +88,20 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Rate Limiting on telemetry upload endpoints (partitioned per client IP)
+// Global & telemetry upload rate limiting (partitioned per client IP)
+var globalGeoPermitLimit = builder.Environment.IsEnvironment("Testing") ? 1000 : 120;
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = globalGeoPermitLimit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
     options.AddPolicy("GeoUploadLimit", httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
@@ -181,7 +194,13 @@ app.Use(async (context, next) =>
 
 if (!app.Environment.IsDevelopment())
 {
+    app.UseExceptionHandler();
     app.UseHsts();
+}
+
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHttpsRedirection();
 }
 
 app.UseCors("AllowedOrigins");

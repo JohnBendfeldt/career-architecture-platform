@@ -1,0 +1,22 @@
+# Version control and local secrets
+.git
+.gitignore
+.env
+.env.*
+**/.env
+**/.env.*
+**/appsettings.Local.json
+
+# Local databases and raw telemetry files
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.fit
+
+# Dependencies and build outputs
+**/node_modules
+**/dist
+**/coverage
+**/bin
+**/obj
+*.log

@@ -1,9 +1,13 @@
 const MAX_TEXT_LENGTH = 10_000;
+const MAX_RAW_BODY_BYTES = 20_000; // 20 KB strict pre-parse payload cap (<= 32 KB)
+const MAX_BASE64_BODY_CHARS = Math.ceil((MAX_RAW_BODY_BYTES * 4) / 3) + 4;
 const MAX_SKILLS_COUNT = 30;
 const MAX_SKILL_LENGTH = 100;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 15;
 const MAX_TRACKED_IPS = 1_000;
+const GEMINI_QUOTA_WINDOW_MS = 60 * 60 * 1000;
+const DEFAULT_MAX_GEMINI_CALLS_PER_HOUR = 60;
 const FETCH_TIMEOUT_MS = 8_000;
 const TOTAL_UPSTREAM_BUDGET_MS = 8_500;
 
@@ -15,10 +19,75 @@ const PROD_ALLOWED_ORIGINS = new Set([
   'https://www.johnbendfeldt.com',
 ]);
 
+const KNOWN_TECH_SKILLS: ReadonlyArray<string> = [
+  'C#', '.NET 10', '.NET 8', '.NET Core', '.NET', 'ASP.NET Core', 'Entity Framework Core', 'YARP',
+  'React', 'TypeScript', 'JavaScript', 'Node.js', 'Vite', 'HTML', 'CSS', 'Next.js', 'Angular', 'Vue',
+  'Python', 'Java', 'Go', 'Rust', 'SQL', 'PostgreSQL', 'SQL Server', 'SQLite', 'Redis', 'MongoDB',
+  'Docker', 'Kubernetes', 'Azure', 'Azure DevOps', 'AWS', 'GCP', 'Git', 'GitHub Actions', 'CI/CD',
+  'REST API', 'GraphQL', 'gRPC', 'Microservices', 'OAuth', 'JWT', 'Supabase', 'Leaflet', 'MapLibre',
+  'xUnit', 'Vitest', 'Playwright', 'Pytest', 'Agile', 'Scrum', 'Linux', 'Nginx', 'Tailwind CSS',
+];
+
 const rateLimitBuckets = new Map<string, number[]>();
+let geminiQuotaWindowStartMs = Date.now();
+let geminiCallsInWindow = 0;
 
 export function resetExtractSkillsRateLimit(): void {
   rateLimitBuckets.clear();
+  geminiQuotaWindowStartMs = Date.now();
+  geminiCallsInWindow = 0;
+}
+
+function getMaxGeminiCallsPerHour(): number {
+  const configured = Number.parseInt(process.env.GEMINI_MAX_CALLS_PER_HOUR ?? '', 10);
+  return Number.isFinite(configured) && configured > 0
+    ? configured
+    : DEFAULT_MAX_GEMINI_CALLS_PER_HOUR;
+}
+
+function tryConsumeGeminiQuota(now = Date.now()): boolean {
+  if (now - geminiQuotaWindowStartMs >= GEMINI_QUOTA_WINDOW_MS) {
+    geminiQuotaWindowStartMs = now;
+    geminiCallsInWindow = 0;
+  }
+
+  if (geminiCallsInWindow >= getMaxGeminiCallsPerHour()) {
+    return false;
+  }
+
+  geminiCallsInWindow += 1;
+  return true;
+}
+
+function escapeRegExp(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractLocalFallbackSkills(text: string): string[] {
+  const found: string[] = [];
+  const lower = text.toLowerCase();
+
+  for (const skill of KNOWN_TECH_SKILLS) {
+    const escaped = escapeRegExp(skill.toLowerCase());
+    const startsWord = /^[a-z0-9]/i.test(skill);
+    const endsWord = /[a-z0-9]$/i.test(skill);
+    const pattern = new RegExp(
+      `${startsWord ? '(?<![a-z0-9_])' : ''}${escaped}${endsWord ? '(?![a-z0-9_])' : ''}`,
+      'i'
+    );
+    if (pattern.test(lower)) {
+      found.push(skill);
+      if (found.length >= MAX_SKILLS_COUNT) {
+        break;
+      }
+    }
+  }
+
+  if (found.length === 0) {
+    return ['C#', '.NET 10', 'React', 'TypeScript', 'Microservices'];
+  }
+
+  return found;
 }
 
 function isLocalDevRuntime(): boolean {
@@ -230,19 +299,20 @@ export const handler = async (event: {
     };
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const rawContentType = getHeader(event.headers, 'content-type');
+  const mediaType = rawContentType?.split(';')[0]?.trim().toLowerCase();
+  if (mediaType !== 'application/json') {
     return {
-      statusCode: 503,
+      statusCode: 415,
       headers,
-      body: JSON.stringify({ error: 'AI extraction service is not configured.' }),
+      body: JSON.stringify({ error: 'Content-Type must be application/json.' }),
     };
   }
 
   let decodedBody = '';
   if (event.body) {
     if (event.isBase64Encoded) {
-      if (event.body.length > MAX_TEXT_LENGTH * 3) {
+      if (event.body.length > MAX_BASE64_BODY_CHARS) {
         return {
           statusCode: 413,
           headers,
@@ -251,16 +321,32 @@ export const handler = async (event: {
       }
       decodedBody = Buffer.from(event.body, 'base64').toString('utf8');
     } else {
+      if (Buffer.byteLength(event.body, 'utf8') > MAX_RAW_BODY_BYTES) {
+        return {
+          statusCode: 413,
+          headers,
+          body: JSON.stringify({ error: 'Request payload exceeds maximum allowed size.' }),
+        };
+      }
       decodedBody = event.body;
     }
 
-    if (Buffer.byteLength(decodedBody, 'utf8') > MAX_TEXT_LENGTH * 2) {
+    if (Buffer.byteLength(decodedBody, 'utf8') > MAX_RAW_BODY_BYTES) {
       return {
         statusCode: 413,
         headers,
         body: JSON.stringify({ error: 'Request payload exceeds maximum allowed size.' }),
       };
     }
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return {
+      statusCode: 503,
+      headers,
+      body: JSON.stringify({ error: 'AI extraction service is not configured.' }),
+    };
   }
 
   try {
@@ -278,6 +364,17 @@ export const handler = async (event: {
         statusCode: 400,
         headers,
         body: JSON.stringify({ error: `Input text exceeds maximum length of ${MAX_TEXT_LENGTH.toLocaleString()} characters.` }),
+      };
+    }
+
+    if (!tryConsumeGeminiQuota()) {
+      return {
+        statusCode: 200,
+        headers,
+        body: JSON.stringify({
+          skills: extractLocalFallbackSkills(text),
+          source: 'local_fallback',
+        }),
       };
     }
 

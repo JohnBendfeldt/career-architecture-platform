@@ -22,23 +22,7 @@ export function getSupabaseAnonKey(): string {
   if (envKey && envKey.trim().length > 0 && envKey.trim() !== 'your-anon-public-key') {
     return envKey.trim();
   }
-  try {
-    const stored = localStorage.getItem('cap_supabase_anon_key')?.trim();
-    if (stored && stored !== 'your-anon-public-key') return stored;
-  } catch {
-    // ignore storage errors
-  }
   return defaultAnonKey;
-}
-
-export function setSupabaseAnonKey(key: string): void {
-  try {
-    localStorage.setItem('cap_supabase_anon_key', key.trim());
-    supabase = null;
-    getOrInitSupabaseClient();
-  } catch {
-    // ignore storage errors
-  }
 }
 
 const initialAnonKey = getSupabaseAnonKey();

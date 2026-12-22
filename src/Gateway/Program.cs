@@ -6,7 +6,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.AddServerHeader = false;
+    options.Limits.MaxRequestBodySize = 16 * 1024 * 1024; // 16 MB (allows 15 MB /geo/activities multipart uploads + framing)
 });
+
+builder.Services.AddProblemDetails();
 
 builder.Services.AddHsts(options =>
 {
@@ -136,7 +139,13 @@ app.Use(async (context, next) =>
 
 if (!app.Environment.IsDevelopment())
 {
+    app.UseExceptionHandler();
     app.UseHsts();
+}
+
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHttpsRedirection();
 }
 
 app.UseCors("AllowedOrigins");
@@ -149,7 +158,53 @@ app.MapGet("/health", () => Results.Ok(new
     timestamp = DateTime.UtcNow
 }));
 
-app.MapReverseProxy();
+// Snapshot Gateway's validated CORS headers before YARP strips upstream CORS headers,
+// then restore only Gateway's authoritative CORS headers right before response bytes flush.
+app.MapReverseProxy(proxyPipeline =>
+{
+    proxyPipeline.Use(async (context, next) =>
+    {
+        var gatewayCorsHeaders = new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>(StringComparer.OrdinalIgnoreCase);
+        foreach (var headerName in new[]
+                 {
+                     "Access-Control-Allow-Origin",
+                     "Access-Control-Allow-Credentials",
+                     "Access-Control-Allow-Headers",
+                     "Access-Control-Allow-Methods"
+                 })
+        {
+            if (context.Response.Headers.TryGetValue(headerName, out var values) && values.Count > 0)
+            {
+                gatewayCorsHeaders[headerName] = values;
+            }
+        }
+
+        context.Response.OnStarting(() =>
+        {
+            foreach (var headerName in new[]
+                     {
+                         "Access-Control-Allow-Origin",
+                         "Access-Control-Allow-Credentials",
+                         "Access-Control-Allow-Headers",
+                         "Access-Control-Allow-Methods"
+                     })
+            {
+                if (gatewayCorsHeaders.TryGetValue(headerName, out var values))
+                {
+                    context.Response.Headers[headerName] = values;
+                }
+                else
+                {
+                    context.Response.Headers.Remove(headerName);
+                }
+            }
+
+            return Task.CompletedTask;
+        });
+
+        await next();
+    });
+});
 
 app.Run();
 

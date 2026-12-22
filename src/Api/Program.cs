@@ -17,7 +17,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.AddServerHeader = false;
+    options.Limits.MaxRequestBodySize = 512 * 1024; // 512 KB cap on API request payloads
 });
+
+builder.Services.AddProblemDetails();
 
 builder.Services.AddHsts(options =>
 {
@@ -32,6 +35,10 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(connectionString));
 
+// JWT signing key provider (fails fast on weak/missing secrets outside Dev/Testing; ephemeral random key in Dev/Testing)
+var jwtKeyProvider = new JwtSigningKeyProvider(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton<IJwtSigningKeyProvider>(jwtKeyProvider);
+
 // Token service & AI / Learning services
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddMemoryCache(options => options.SizeLimit = 512);
@@ -45,18 +52,6 @@ builder.Services.AddHttpClient<ILearningResourceService, LearningResourceService
 });
 
 // JWT Authentication configuration
-var configuredJwtSecret = builder.Configuration["Jwt:Secret"];
-if (string.IsNullOrWhiteSpace(configuredJwtSecret) && !builder.Environment.IsDevelopment())
-{
-    throw new InvalidOperationException("Jwt:Secret must be configured in non-Development environments.");
-}
-var jwtSecret = string.IsNullOrWhiteSpace(configuredJwtSecret)
-    ? "SuperSecretCareerArchitectureDemoJwtSigningKey2026!LongEnoughForSha256"
-    : configuredJwtSecret;
-if (Encoding.UTF8.GetByteCount(jwtSecret) < 32)
-{
-    throw new InvalidOperationException("Jwt:Secret must be at least 32 bytes (256 bits) for HMAC-SHA256.");
-}
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "CareerPlatform.Api";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "CareerPlatform.Web";
 
@@ -72,7 +67,7 @@ builder.Services.AddAuthentication(options =>
     options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
+        IssuerSigningKey = jwtKeyProvider.SigningKey,
         ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
         ValidateIssuer = true,
         ValidIssuer = jwtIssuer,
@@ -132,10 +127,20 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Rate Limiting on public endpoints (partitioned per client IP)
+// Global & endpoint rate limiting (partitioned per client IP)
+var globalApiPermitLimit = builder.Environment.IsEnvironment("Testing") ? 1000 : 120;
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = globalApiPermitLimit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
     options.AddPolicy("PublicApiLimit", httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
@@ -246,7 +251,13 @@ app.Use(async (context, next) =>
 
 if (!app.Environment.IsDevelopment())
 {
+    app.UseExceptionHandler();
     app.UseHsts();
+}
+
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHttpsRedirection();
 }
 
 app.UseCors("AllowedOrigins");

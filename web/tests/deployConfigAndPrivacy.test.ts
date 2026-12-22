@@ -311,6 +311,7 @@ describe('Deployment Gates, Security Headers, RLS & Geospatial Privacy', () => {
       // ci.yml typechecks serverless functions and audits runtime dependencies (--omit=dev)
       expect(ciYml).toContain('./web/node_modules/.bin/tsc -p tsconfig.json --noEmit');
       expect(ciYml).toContain('npm --prefix web audit --omit=dev --audit-level=high');
+      expect((ciYml.match(/persist-credentials:\s*false/g) || []).length).toBeGreaterThanOrEqual(2);
 
       // security-audit.yml runs ONLY on schedule and workflow_dispatch with full audit
       const secYml = fs.readFileSync(secAuditPath, 'utf-8');
@@ -321,6 +322,7 @@ describe('Deployment Gates, Security Headers, RLS & Geospatial Privacy', () => {
       expect(secYml).toContain('npm --prefix web audit --audit-level=high');
       expect(secYml).not.toContain('--omit=dev');
       expect(secYml).toContain('dotnet list CareerPlatform.sln package --vulnerable --include-transitive');
+      expect((secYml.match(/persist-credentials:\s*false/g) || []).length).toBeGreaterThanOrEqual(2);
 
       const dependabotYml = fs.readFileSync(dependabotPath, 'utf-8');
       expect(dependabotYml).toContain('package-ecosystem: "npm"');
@@ -328,6 +330,7 @@ describe('Deployment Gates, Security Headers, RLS & Geospatial Privacy', () => {
       expect(dependabotYml).toContain('package-ecosystem: "nuget"');
       expect(dependabotYml).toContain('minor-and-patch:');
       expect(dependabotYml).toContain('major:');
+      expect((dependabotYml.match(/default-days:\s*3/g) || []).length).toBeGreaterThanOrEqual(3);
 
       const autoMergePath = path.join(repoRoot, '.github', 'workflows', 'auto-merge.yml');
       expect(fs.existsSync(autoMergePath)).toBe(true);
@@ -337,7 +340,10 @@ describe('Deployment Gates, Security Headers, RLS & Geospatial Privacy', () => {
       expect(autoMergeYml).toContain('head_repository.full_name == github.repository');
       expect(autoMergeYml).toContain('.head.repo.full_name == $repo');
       expect(autoMergeYml).toContain('/minor-and-patch-');
-      expect(autoMergeYml).toContain('startswith(".github/workflows/")');
+      expect(autoMergeYml).toContain('startswith(".github/")');
+      expect(autoMergeYml).toContain('Dockerfile');
+      expect(autoMergeYml).toContain('azure-pipelines.yml');
+      expect(autoMergeYml).toContain('jq -s');
       expect(autoMergeYml).toContain('.commit.verification.verified != true');
       expect(autoMergeYml).not.toContain('index("automerge")');
       expect(autoMergeYml).toContain('--match-head-commit');
@@ -348,12 +354,19 @@ describe('Deployment Gates, Security Headers, RLS & Geospatial Privacy', () => {
     }
   );
 
-  it('hardens nginx.conf, _redirects, CSP Supabase pinning, and web/Dockerfile least privilege', () => {
+  it('hardens nginx.conf, _redirects, CSP Supabase pinning, removes unpkg, and enforces Docker build context hygiene', () => {
     const nginxConf = fs.readFileSync(path.join(webRoot, 'nginx.conf'), 'utf-8');
     expect(nginxConf).toContain('Strict-Transport-Security');
     expect(nginxConf).toContain('upgrade-insecure-requests');
     expect(nginxConf).not.toContain('http://localhost:5000');
     expect(nginxConf).not.toContain('*.supabase.co');
+    expect(nginxConf).not.toContain('unpkg.com');
+
+    const indexHtml = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf-8');
+    expect(indexHtml).not.toContain('unpkg.com');
+
+    const webNetlifyToml = fs.readFileSync(path.join(webRoot, 'netlify.toml'), 'utf-8');
+    expect(webNetlifyToml).not.toContain('unpkg.com');
 
     const redirects = fs.readFileSync(path.join(webRoot, 'public', '_redirects'), 'utf-8');
     const apiIdx = redirects.search(/^\/api\/\*\s/m);
@@ -365,5 +378,10 @@ describe('Deployment Gates, Security Headers, RLS & Geospatial Privacy', () => {
 
     const dockerfile = fs.readFileSync(path.join(webRoot, 'Dockerfile'), 'utf-8');
     expect(dockerfile).not.toContain('/etc/nginx/conf.d /usr/share/nginx/html');
+
+    const webDockerignore = fs.readFileSync(path.join(webRoot, '.dockerignore'), 'utf-8');
+    expect(webDockerignore).toContain('.git');
+    expect(webDockerignore).toContain('.env');
+    expect(webDockerignore).toContain('node_modules');
   });
 });

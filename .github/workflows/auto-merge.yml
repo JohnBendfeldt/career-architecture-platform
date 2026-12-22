@@ -49,15 +49,29 @@ jobs:
           fi
 
           for PR_NUMBER in $ELIGIBLE_PRS; do
-            # Never auto-merge PRs that modify GitHub Actions workflows
-            WORKFLOW_CHANGES="$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '[.[] | select(.filename | startswith(".github/workflows/"))] | length')"
-            if [ "$WORKFLOW_CHANGES" -gt 0 ]; then
-              echo "Refusing to auto-merge PR #$PR_NUMBER because it modifies .github/workflows/."
+            # Never auto-merge PRs that modify GitHub config/workflows, Dockerfiles, or CI pipelines
+            PROTECTED_CHANGES="$(gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate | jq -s '
+              (add // [])
+              | [.[] | select(
+                  (.filename | startswith(".github/"))
+                  or (.filename == "Dockerfile")
+                  or (.filename | endswith("/Dockerfile"))
+                  or (.filename | test("(^|/)Dockerfile(\\.[^/]+)?$"))
+                  or (.filename == "azure-pipelines.yml")
+                )]
+              | length
+            ')"
+            if [ "$PROTECTED_CHANGES" -gt 0 ]; then
+              echo "Refusing to auto-merge PR #$PR_NUMBER because it modifies protected paths (.github/, Dockerfile, or azure-pipelines.yml)."
               continue
             fi
 
             # Verify every commit in the PR is a verified dependabot[bot] commit
-            UNVERIFIED_COMMITS="$(gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --paginate --jq '[.[] | select(.author.login != "dependabot[bot]" or .commit.verification.verified != true)] | length')"
+            UNVERIFIED_COMMITS="$(gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --paginate | jq -s '
+              (add // [])
+              | [.[] | select(.author.login != "dependabot[bot]" or .commit.verification.verified != true)]
+              | length
+            ')"
             if [ "$UNVERIFIED_COMMITS" -gt 0 ]; then
               echo "Refusing to auto-merge PR #$PR_NUMBER due to non-Dependabot or unverified commits."
               continue
