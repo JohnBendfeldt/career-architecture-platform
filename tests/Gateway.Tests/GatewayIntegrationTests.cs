@@ -50,4 +50,34 @@ public class GatewayIntegrationTests : IClassFixture<WebApplicationFactory<Progr
         var blockedRes = await _client.SendAsync(untrustedPreflight);
         Assert.False(blockedRes.Headers.Contains("Access-Control-Allow-Origin"));
     }
+
+    [Fact]
+    public void YarpRoutes_ConfigureXForwardedSetAndStripUpstreamCorsHeaders()
+    {
+        var configPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+        Assert.True(File.Exists(configPath), $"Expected Gateway appsettings.json at {configPath}");
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(configPath));
+        var routes = doc.RootElement.GetProperty("ReverseProxy").GetProperty("Routes");
+
+        foreach (var routeName in new[] { "api-route", "geo-route" })
+        {
+            var transforms = routes.GetProperty(routeName).GetProperty("Transforms").EnumerateArray().ToList();
+            Assert.Contains(transforms, t =>
+                t.TryGetProperty("X-Forwarded", out var xf) && xf.GetString() == "Set" &&
+                t.TryGetProperty("For", out var forProp) && forProp.GetString() == "Set");
+
+            foreach (var corsHeader in new[]
+                     {
+                         "Access-Control-Allow-Origin",
+                         "Access-Control-Allow-Credentials",
+                         "Access-Control-Allow-Headers",
+                         "Access-Control-Allow-Methods"
+                     })
+            {
+                Assert.Contains(transforms, t =>
+                    t.TryGetProperty("ResponseHeaderRemove", out var rm) && rm.GetString() == corsHeader);
+            }
+        }
+    }
 }

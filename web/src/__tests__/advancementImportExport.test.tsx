@@ -343,6 +343,68 @@ describe('Career Advancement Phase 2: Bulk Import, .xlsx & .csv Export', () => {
       expect(parsed[0].categoryId).toBe(6);
       expect(parsed[0].category).toBe('Security');
     });
+
+    it('neutralizes formula-trigger cells in .xlsx exports and rejects archives exceeding MAX_XLSX_ZIP_ENTRIES', async () => {
+      const { buildZipStore, MAX_XLSX_ZIP_ENTRIES } = await import('../utils/xlsxCodec');
+
+      const dangerousEntries: CareerEntry[] = [
+        {
+          id: 901,
+          title: '=CMD|\' /C calc\'!A0',
+          description: '   =HYPERLINK("https://evil.example","click")',
+          startDate: '2026-06-01',
+          endDate: '2026-06-01',
+          hours: 2,
+          categoryId: 1,
+          category: '+FormulaCat',
+          goalId: null,
+          goalTitle: '\uFEFF=1+1',
+          createdAt: '2026-06-01T00:00:00Z',
+          updatedAt: null,
+        },
+        {
+          id: 902,
+          title: '-2+3',
+          description: '@SUM(A1:A2)',
+          startDate: '2026-06-02',
+          endDate: '2026-06-02',
+          hours: 1,
+          categoryId: 1,
+          category: '|pipe',
+          goalId: null,
+          goalTitle: '\t=evil',
+          createdAt: '2026-06-02T00:00:00Z',
+          updatedAt: null,
+        },
+      ];
+
+      const xlsxBytes = buildCareerDevelopmentXlsx({
+        professionalName: 'Security Test',
+        annualGoalHours: 55,
+        year: 2026,
+        entries: dangerousEntries,
+      });
+
+      const rows = await readXlsxRows(xlsxBytes.buffer as ArrayBuffer);
+      const firstRow = rows[4];
+      const secondRow = rows[5];
+      expect(firstRow[0]).toBe("'=CMD|' /C calc'!A0");
+      expect(firstRow[1]).toBe("'+FormulaCat");
+      expect(firstRow[2]).toBe("'\uFEFF=1+1");
+      expect(firstRow[6]).toBe('\'   =HYPERLINK("https://evil.example","click")');
+      expect(secondRow[0]).toBe("'-2+3");
+      expect(secondRow[1]).toBe("'|pipe");
+      expect(secondRow[2]).toBe("'\t=evil");
+      expect(secondRow[6]).toBe("'@SUM(A1:A2)");
+
+      // Reject archives with more than MAX_XLSX_ZIP_ENTRIES (256) entries
+      const tooManyEntries = Array.from({ length: MAX_XLSX_ZIP_ENTRIES + 1 }, (_, i) => ({
+        name: `xl/extra_${i}.xml`,
+        content: '<x/>',
+      }));
+      const zipFlood = buildZipStore(tooManyEntries);
+      await expect(readXlsxRows(zipFlood.buffer as ArrayBuffer)).rejects.toThrow(/256 ZIP entries/i);
+    });
   });
 
   describe('ApiService bulk import & export with tandem goal rollup', () => {

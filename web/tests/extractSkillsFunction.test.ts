@@ -41,6 +41,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
   const originalContext = process.env.CONTEXT;
   const originalNetlifyDev = process.env.NETLIFY_DEV;
   const originalAllowLocalhost = process.env.ALLOW_LOCALHOST_ORIGINS;
+  const originalMaxGeminiCalls = process.env.GEMINI_MAX_CALLS_PER_HOUR;
 
   beforeAll(async () => {
     if (!isFunctionAvailable) return;
@@ -59,6 +60,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     delete process.env.CONTEXT;
     delete process.env.NETLIFY_DEV;
     delete process.env.ALLOW_LOCALHOST_ORIGINS;
+    delete process.env.GEMINI_MAX_CALLS_PER_HOUR;
     resetRateLimit();
     vi.restoreAllMocks();
   });
@@ -80,6 +82,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     restoreEnv('CONTEXT', originalContext);
     restoreEnv('NETLIFY_DEV', originalNetlifyDev);
     restoreEnv('ALLOW_LOCALHOST_ORIGINS', originalAllowLocalhost);
+    restoreEnv('GEMINI_MAX_CALLS_PER_HOUR', originalMaxGeminiCalls);
   });
 
   it('handles OPTIONS preflight for allowed origins including site-scoped HTTPS netlify previews', async () => {
@@ -134,7 +137,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const otherSitePreview = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'C# .NET 10' }),
-      headers: { origin: 'https://deploy-preview-1--other-site.netlify.app' },
+      headers: { origin: 'https://deploy-preview-1--other-site.netlify.app', 'content-type': 'application/json' },
     });
     expect(otherSitePreview.statusCode).toBe(403);
     expect(otherSitePreview.headers['Access-Control-Allow-Origin']).toBeUndefined();
@@ -142,7 +145,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const insecureNetlify = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'C# .NET 10' }),
-      headers: { origin: 'http://insecure.netlify.app' },
+      headers: { origin: 'http://insecure.netlify.app', 'content-type': 'application/json' },
     });
     expect(insecureNetlify.statusCode).toBe(403);
     expect(insecureNetlify.headers['Access-Control-Allow-Origin']).toBeUndefined();
@@ -158,12 +161,28 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     expect(JSON.parse(getRes.body).error).toMatch(/Method Not Allowed/i);
   });
 
+  it('returns 415 Unsupported Media Type when Content-Type is missing or not application/json', async () => {
+    const missingCt = await handler({
+      httpMethod: 'POST',
+      body: JSON.stringify({ text: 'C# .NET 10' }),
+      headers: { origin: 'https://johnbendfeldt.com' },
+    });
+    expect(missingCt.statusCode).toBe(415);
+
+    const textPlain = await handler({
+      httpMethod: 'POST',
+      body: JSON.stringify({ text: 'C# .NET 10' }),
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'text/plain' },
+    });
+    expect(textPlain.statusCode).toBe(415);
+  });
+
   it('returns 503 when GEMINI_API_KEY is not configured', async () => {
     delete process.env.GEMINI_API_KEY;
     const res = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'Senior C# Engineer' }),
-      headers: { origin: 'https://johnbendfeldt.com' },
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json; charset=utf-8' },
     });
     expect(res.statusCode).toBe(503);
   });
@@ -172,21 +191,21 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const hugeBody = await handler({
       httpMethod: 'POST',
       body: 'x'.repeat(20_005),
-      headers: { origin: 'https://johnbendfeldt.com' },
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json' },
     });
     expect(hugeBody.statusCode).toBe(413);
 
     const malformedJson = await handler({
       httpMethod: 'POST',
       body: '{not-valid-json',
-      headers: { origin: 'https://johnbendfeldt.com' },
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json' },
     });
     expect(malformedJson.statusCode).toBe(400);
 
     const emptyText = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: '' }),
-      headers: { origin: 'https://johnbendfeldt.com' },
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json' },
     });
     expect(emptyText.statusCode).toBe(200);
     expect(JSON.parse(emptyText.body)).toEqual({ skills: [] });
@@ -194,7 +213,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const tooLongText = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'A'.repeat(10_001) }),
-      headers: { origin: 'https://johnbendfeldt.com' },
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json' },
     });
     expect(tooLongText.statusCode).toBe(400);
   });
@@ -230,7 +249,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const res = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'Looking for C# .NET 10 and React 19 experience' }),
-      headers: { origin: 'https://johnbendfeldt.com' },
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json' },
     });
 
     expect(res.statusCode).toBe(200);
@@ -252,6 +271,38 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     expect(parsed.skills.every((s: unknown) => typeof s === 'string' && s.length <= 100)).toBe(true);
   });
 
+  it('enforces global hourly Gemini quota and falls back cleanly to local deterministic extractor', async () => {
+    process.env.GEMINI_MAX_CALLS_PER_HOUR = '1';
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: JSON.stringify({ skills: ['Gemini Skill'] }) }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const first = await handler({
+      httpMethod: 'POST',
+      body: JSON.stringify({ text: 'Experienced with Docker, React, and TypeScript' }),
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json' },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(JSON.parse(first.body).source).toBe('gemini');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const second = await handler({
+      httpMethod: 'POST',
+      body: JSON.stringify({ text: 'Experienced with Docker, React, and TypeScript' }),
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json' },
+    });
+    expect(second.statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // Did NOT call Gemini again
+    const fallbackBody = JSON.parse(second.body);
+    expect(fallbackBody.source).toBe('local_fallback');
+    expect(fallbackBody.skills).toEqual(expect.arrayContaining(['Docker', 'React', 'TypeScript']));
+  });
+
   it('returns 502 Bad Gateway when all upstream Gemini models fail', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('Upstream unavailable', { status: 500 })
@@ -260,7 +311,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const res = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'C# developer' }),
-      headers: { origin: 'https://johnbendfeldt.com' },
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json' },
     });
 
     expect(res.statusCode).toBe(502);
@@ -274,7 +325,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const missingOriginRes = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'C# .NET 10' }),
-      headers: {},
+      headers: { 'content-type': 'application/json' },
     });
     expect(missingOriginRes.statusCode).toBe(403);
     expect(missingOriginRes.headers['Strict-Transport-Security']).toContain('max-age=31536000');
@@ -283,7 +334,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const localhostDefaultRes = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'C# .NET 10' }),
-      headers: { origin: 'http://localhost:5173' },
+      headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
     });
     expect(localhostDefaultRes.statusCode).toBe(403);
 
@@ -299,7 +350,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const validRefererRes = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: 'C# .NET 10' }),
-      headers: { referer: 'https://johnbendfeldt.com/workspace' },
+      headers: { referer: 'https://johnbendfeldt.com/workspace', 'content-type': 'application/json' },
     });
     expect(validRefererRes.statusCode).toBe(200);
     expect(JSON.parse(validRefererRes.body).skills).toEqual(['C#']);
@@ -309,7 +360,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
     const localDevRes = await handler({
       httpMethod: 'POST',
       body: JSON.stringify({ text: '' }),
-      headers: { origin: 'http://localhost:5173' },
+      headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
     });
     expect(localDevRes.statusCode).toBe(200);
     expect(localDevRes.headers['Access-Control-Allow-Origin']).toBe('http://localhost:5173');
@@ -322,6 +373,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
         body: JSON.stringify({ text: '' }),
         headers: {
           origin: 'https://johnbendfeldt.com',
+          'content-type': 'application/json',
           'x-nf-client-connection-ip': '203.0.113.42',
         },
       });
@@ -333,6 +385,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
       body: JSON.stringify({ text: '' }),
       headers: {
         origin: 'https://johnbendfeldt.com',
+        'content-type': 'application/json',
         'x-nf-client-connection-ip': '203.0.113.42',
       },
     });
@@ -345,6 +398,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
       body: JSON.stringify({ text: '' }),
       headers: {
         origin: 'https://johnbendfeldt.com',
+        'content-type': 'application/json',
         'x-nf-client-connection-ip': '203.0.113.99',
       },
     });
@@ -368,7 +422,7 @@ describe.skipIf(!isFunctionAvailable)('Netlify Serverless Function: extract-skil
       httpMethod: 'POST',
       body: base64Body,
       isBase64Encoded: true,
-      headers: { origin: 'https://johnbendfeldt.com' },
+      headers: { origin: 'https://johnbendfeldt.com', 'content-type': 'application/json' },
     });
 
     expect(res.statusCode).toBe(200);

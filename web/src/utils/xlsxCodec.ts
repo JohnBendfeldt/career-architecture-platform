@@ -4,6 +4,7 @@ export const MAX_IMPORT_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_UNZIPPED_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_XLSX_COL_INDEX = 128;
 export const MAX_XLSX_ROWS = 5_000;
+export const MAX_XLSX_ZIP_ENTRIES = 256;
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder('utf-8');
@@ -44,6 +45,18 @@ export function escapeXml(value: string | number | null | undefined): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+const FORMULA_TRIGGER_RE = /^[=+\-@|\t\r\n]/;
+const LEADING_IGNORABLE_THEN_FORMULA_RE = /^(?:[\s\uFEFF\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F]+)[=+\-@|]/;
+
+export function sanitizeSpreadsheetText(value: string | null | undefined): string {
+  const raw = value == null ? '' : String(value);
+  if (raw.length === 0) return '';
+  if (FORMULA_TRIGGER_RE.test(raw) || LEADING_IGNORABLE_THEN_FORMULA_RE.test(raw)) {
+    return `'${raw}`;
+  }
+  return raw;
 }
 
 interface ZipWriteEntry {
@@ -135,7 +148,7 @@ export function buildZipStore(entries: Array<{ name: string; content: string }>)
 }
 
 function inlineCell(ref: string, styleIndex: number, value: string | null | undefined): string {
-  return `<c r="${ref}" s="${styleIndex}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
+  return `<c r="${ref}" s="${styleIndex}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(sanitizeSpreadsheetText(value))}</t></is></c>`;
 }
 
 export function buildCareerDevelopmentXlsx(options: {
@@ -333,6 +346,9 @@ async function unzipXmlEntries(buffer: ArrayBuffer): Promise<Map<string, string>
   }
 
   const totalEntries = view.getUint16(eocdOffset + 10, true);
+  if (totalEntries > MAX_XLSX_ZIP_ENTRIES) {
+    throw new Error(`Uploaded .xlsx archive exceeds the maximum of ${MAX_XLSX_ZIP_ENTRIES} ZIP entries.`);
+  }
   let cdOffset = view.getUint32(eocdOffset + 16, true);
   const files = new Map<string, string>();
   let totalUnzipped = 0;

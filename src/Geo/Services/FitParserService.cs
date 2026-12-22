@@ -428,8 +428,12 @@ public class FitParserService : IFitParserService
             {
                 endIdx = i;
             }
+            else
+            {
+                break;
+            }
         }
-        if (endIdx < filtered.Count && endIdx > 0)
+        if (endIdx < filtered.Count)
         {
             filtered = filtered.Take(endIdx).ToList();
         }

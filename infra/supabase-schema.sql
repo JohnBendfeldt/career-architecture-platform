@@ -251,8 +251,11 @@ SECURITY INVOKER
 SET search_path = public
 AS $$
 BEGIN
-    IF NEW.user_id IS NOT NULL AND (SELECT COUNT(*) FROM public.goals WHERE user_id = NEW.user_id) >= 200 THEN
-        RAISE EXCEPTION 'Maximum goal limit (200) exceeded for user';
+    IF NEW.user_id IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtext('goals:' || NEW.user_id::text));
+        IF (SELECT COUNT(*) FROM public.goals WHERE user_id = NEW.user_id) >= 200 THEN
+            RAISE EXCEPTION 'Maximum goal limit (200) exceeded for user';
+        END IF;
     END IF;
     RETURN NEW;
 END;
@@ -270,8 +273,11 @@ SECURITY INVOKER
 SET search_path = public
 AS $$
 BEGIN
-    IF NEW.user_id IS NOT NULL AND (SELECT COUNT(*) FROM public.career_entries WHERE user_id = NEW.user_id) >= 1000 THEN
-        RAISE EXCEPTION 'Maximum career entry limit (1000) exceeded for user';
+    IF NEW.user_id IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtext('career_entries:' || NEW.user_id::text));
+        IF (SELECT COUNT(*) FROM public.career_entries WHERE user_id = NEW.user_id) >= 1000 THEN
+            RAISE EXCEPTION 'Maximum career entry limit (1000) exceeded for user';
+        END IF;
     END IF;
     RETURN NEW;
 END;

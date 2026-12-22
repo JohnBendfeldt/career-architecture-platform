@@ -251,8 +251,8 @@ export const GeospatialMapTab: React.FC<GeospatialMapTabProps> = ({
       return;
     }
 
-    if (lowerName.endsWith('.fit') && file.size > 50 * 1024 * 1024) {
-      reportError('Garmin FIT file exceeds the 50 MB maximum upload size.');
+    if (lowerName.endsWith('.fit') && file.size > ApiService.MAX_FIT_FILE_BYTES) {
+      reportError('Garmin FIT file exceeds the 15 MB maximum upload size.');
       return;
     }
 

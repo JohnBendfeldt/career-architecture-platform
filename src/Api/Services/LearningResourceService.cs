@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using CareerPlatform.Api.Models;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -13,6 +14,10 @@ public interface ILearningResourceService
 public class LearningResourceService : ILearningResourceService
 {
     private const int MaxLiveYouTubeCallsPerHour = 30;
+    private static readonly Regex YouTubeVideoIdRegex = new(
+        @"^[A-Za-z0-9_-]{11}$",
+        RegexOptions.Compiled,
+        TimeSpan.FromMilliseconds(200));
     private static readonly object QuotaLock = new();
     private static DateTime _quotaWindowStartUtc = DateTime.UtcNow;
     private static int _liveCallsInWindow = 0;
@@ -132,12 +137,15 @@ public class LearningResourceService : ILearningResourceService
         var resources = new List<LearningResource>();
         foreach (var item in items)
         {
-            var videoId = item?["id"]?["videoId"]?.GetValue<string>();
+            var videoId = item?["id"]?["videoId"]?.GetValue<string>()?.Trim();
             var title = item?["snippet"]?["title"]?.GetValue<string>() ?? $"{skill} Architecture";
             var channelTitle = item?["snippet"]?["channelTitle"]?.GetValue<string>() ?? "Technical Channel";
-            var thumb = item?["snippet"]?["thumbnails"]?["high"]?["url"]?.GetValue<string>() ?? "";
+            var rawThumb = item?["snippet"]?["thumbnails"]?["high"]?["url"]?.GetValue<string>()?.Trim() ?? "";
+            var safeThumb = rawThumb.StartsWith("https://i.ytimg.com/", StringComparison.OrdinalIgnoreCase)
+                ? rawThumb
+                : string.Empty;
 
-            if (!string.IsNullOrWhiteSpace(videoId))
+            if (!string.IsNullOrEmpty(videoId) && YouTubeVideoIdRegex.IsMatch(videoId))
             {
                 resources.Add(new LearningResource(
                     Title: System.Net.WebUtility.HtmlDecode(title),
@@ -145,7 +153,7 @@ public class LearningResourceService : ILearningResourceService
                     Author: channelTitle,
                     Duration: "Video Deep Dive",
                     Url: $"https://www.youtube.com/watch?v={videoId}",
-                    ThumbnailUrl: thumb,
+                    ThumbnailUrl: safeThumb,
                     Badge: "YouTube Data API v3"
                 ));
             }

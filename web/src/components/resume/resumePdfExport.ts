@@ -24,13 +24,161 @@ export function isValidExperienceItem(item: unknown): item is ExperienceItem {
   );
 }
 
-function escapeHtml(text: string): string {
-  return (text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+const RESUME_PRINT_STYLES = `
+  @page { margin: 0.45in 0.5in; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #111111;
+    background: #ffffff;
+    line-height: 1.42;
+    font-size: 10pt;
+    margin: 0;
+    padding: 24px 36px;
+    max-width: 850px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 16px;
+    margin-bottom: 20px;
+    background: #f5f5f3;
+    border: 1px solid #d4d4d0;
+    border-radius: 6px;
+    font-size: 9pt;
+  }
+  .toolbar button {
+    background: #e60012;
+    color: #ffffff;
+    border: none;
+    padding: 7px 16px;
+    font-weight: 700;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 9pt;
+  }
+  header {
+    border-bottom: 2px solid #111111;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+  h1 {
+    font-size: 20pt;
+    font-weight: 800;
+    margin: 0 0 2px 0;
+    letter-spacing: -0.02em;
+  }
+  .headline {
+    font-size: 11pt;
+    font-weight: 700;
+    color: #e60012;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+  }
+  .contact {
+    font-size: 9pt;
+    color: #333333;
+  }
+  section {
+    margin-bottom: 12px;
+  }
+  h2 {
+    font-size: 10.5pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    border-bottom: 1px solid #cccccc;
+    padding-bottom: 3px;
+    margin: 0 0 8px 0;
+    color: #111111;
+  }
+  p.summary {
+    margin: 0;
+    color: #222222;
+  }
+  .skills-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 3px;
+    font-size: 9.5pt;
+  }
+  .job {
+    margin-bottom: 10px;
+  }
+  .job-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 2px;
+  }
+  .job-role {
+    font-weight: 700;
+    font-size: 10.2pt;
+  }
+  .job-company {
+    font-weight: 600;
+    color: #333333;
+  }
+  .job-meta {
+    font-size: 9pt;
+    color: #444444;
+    font-weight: 600;
+  }
+  ul {
+    margin: 3px 0 0 0;
+    padding-left: 18px;
+  }
+  li {
+    margin-bottom: 2px;
+  }
+  @media print {
+    body { padding: 0; }
+    .toolbar { display: none !important; }
+  }
+`;
+
+function createEl<K extends keyof HTMLElementTagNameMap>(
+  doc: Document,
+  tag: K,
+  className?: string,
+  text?: string
+): HTMLElementTagNameMap[K] {
+  const node = doc.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function appendJobCard(
+  doc: Document,
+  parent: HTMLElement,
+  role: string,
+  company: string,
+  meta: string,
+  bullets: string[]
+): void {
+  const job = createEl(doc, 'div', 'job');
+  const jobHeader = createEl(doc, 'div', 'job-header');
+  const left = createEl(doc, 'div');
+  left.append(
+    createEl(doc, 'span', 'job-role', role),
+    createEl(doc, 'span', 'job-company', ` — ${company}`)
+  );
+  jobHeader.append(left, createEl(doc, 'div', 'job-meta', meta));
+  job.append(jobHeader);
+
+  const list = createEl(doc, 'ul');
+  for (const bullet of bullets) {
+    list.append(createEl(doc, 'li', undefined, bullet));
+  }
+  job.append(list);
+  parent.append(job);
 }
 
 export const PORTFOLIO_EXPERIENCES: ExperienceItem[] = [
@@ -140,250 +288,147 @@ export function exportPrintableResume(options?: {
   }
   win.opener = null;
 
-  const experienceHtml = (exps || [])
-    .map(
-      (exp) => `
-      <div class="job">
-        <div class="job-header">
-          <div>
-            <span class="job-role">${escapeHtml(exp.role)}</span>
-            <span class="job-company"> — ${escapeHtml(exp.company)}</span>
-          </div>
-          <div class="job-meta">${escapeHtml(exp.location)} | ${escapeHtml(exp.period)}</div>
-        </div>
-        <ul>
-          ${(exp.bullets || []).map((b) => `<li>${escapeHtml(b)}</li>`).join('')}
-        </ul>
-      </div>`
-    )
-    .join('');
+  const doc = win.document;
+  doc.documentElement.lang = 'en';
 
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <title>${escapeHtml(prof.name)} — Resume</title>
-  <style>
-    @page { margin: 0.45in 0.5in; }
-    * { box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      color: #111111;
-      background: #ffffff;
-      line-height: 1.42;
-      font-size: 10pt;
-      margin: 0;
-      padding: 24px 36px;
-      max-width: 850px;
-      margin-left: auto;
-      margin-right: auto;
-    }
-    .toolbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 16px;
-      margin-bottom: 20px;
-      background: #f5f5f3;
-      border: 1px solid #d4d4d0;
-      border-radius: 6px;
-      font-size: 9pt;
-    }
-    .toolbar button {
-      background: #e60012;
-      color: #ffffff;
-      border: none;
-      padding: 7px 16px;
-      font-weight: 700;
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 9pt;
-    }
-    header {
-      border-bottom: 2px solid #111111;
-      padding-bottom: 10px;
-      margin-bottom: 12px;
-    }
-    h1 {
-      font-size: 20pt;
-      font-weight: 800;
-      margin: 0 0 2px 0;
-      letter-spacing: -0.02em;
-    }
-    .headline {
-      font-size: 11pt;
-      font-weight: 700;
-      color: #e60012;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      margin-bottom: 4px;
-    }
-    .contact {
-      font-size: 9pt;
-      color: #333333;
-    }
-    section {
-      margin-bottom: 12px;
-    }
-    h2 {
-      font-size: 10.5pt;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      border-bottom: 1px solid #cccccc;
-      padding-bottom: 3px;
-      margin: 0 0 8px 0;
-      color: #111111;
-    }
-    p.summary {
-      margin: 0;
-      color: #222222;
-    }
-    .skills-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 3px;
-      font-size: 9.5pt;
-    }
-    .job {
-      margin-bottom: 10px;
-    }
-    .job-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 2px;
-    }
-    .job-role {
-      font-weight: 700;
-      font-size: 10.2pt;
-    }
-    .job-company {
-      font-weight: 600;
-      color: #333333;
-    }
-    .job-meta {
-      font-size: 9pt;
-      color: #444444;
-      font-weight: 600;
-    }
-    ul {
-      margin: 3px 0 0 0;
-      padding-left: 18px;
-    }
-    li {
-      margin-bottom: 2px;
-    }
-    @media print {
-      body { padding: 0; }
-      .toolbar { display: none !important; }
-    }
-  </style>
-</head>
-<body>
-  <div class="toolbar">
-    <span><strong>ATS-Ready Printable Resume</strong> • Choose "Save as PDF" in your print dialog</span>
-    <button id="print-resume-btn" type="button">Print / Save as PDF</button>
-  </div>
+  const metaCharset = doc.createElement('meta');
+  metaCharset.setAttribute('charset', 'UTF-8');
+  const titleEl = createEl(doc, 'title', undefined, `${prof.name || ''} — Resume`);
+  const styleEl = createEl(doc, 'style', undefined, RESUME_PRINT_STYLES);
+  doc.head.replaceChildren(metaCharset, titleEl, styleEl);
+  doc.title = `${prof.name || ''} — Resume`;
 
-  <header>
-    <h1>${escapeHtml(prof.name)}</h1>
-    <div class="headline">${escapeHtml(prof.headline)}</div>
-    <div class="contact">
-      ${escapeHtml(prof.location)}
-      ${prof.email ? ` • ${escapeHtml(prof.email)}` : ''}
-      ${mode === 'portfolio' ? ' • johnbendfeldt.com' : ''}
-      ${prof.githubUrl ? ` • ${escapeHtml(prof.githubUrl.replace(/^https?:\/\/(www\.)?/, ''))}` : ''}
-      ${prof.linkedinUrl ? ` • ${escapeHtml(prof.linkedinUrl.replace(/^https?:\/\/(www\.)?/, ''))}` : ''}
-    </div>
-  </header>
+  const fragment = doc.createDocumentFragment();
 
-  <section>
-    <h2>Professional Summary</h2>
-    <p class="summary">${escapeHtml(prof.bio)}</p>
-  </section>
+  const toolbar = createEl(doc, 'div', 'toolbar');
+  const toolbarLabel = createEl(doc, 'span');
+  toolbarLabel.append(
+    createEl(doc, 'strong', undefined, 'ATS-Ready Printable Resume'),
+    doc.createTextNode(' • Choose "Save as PDF" in your print dialog')
+  );
+  const printBtn = createEl(doc, 'button', undefined, 'Print / Save as PDF');
+  printBtn.id = 'print-resume-btn';
+  printBtn.type = 'button';
+  printBtn.addEventListener('click', () => win.print());
+  toolbar.append(toolbarLabel, printBtn);
+  fragment.append(toolbar);
 
-  <section>
-    <h2>Technical Skills</h2>
-    ${
-      mode === 'portfolio'
-        ? `<div class="skills-grid">
-            <div><strong>Languages &amp; Databases:</strong> C#, JavaScript (Vanilla/ES6+), TypeScript, Python, HTML/CSS, SQL, PostgreSQL, SQL Server, SQLite</div>
-            <div><strong>Frameworks &amp; Libraries:</strong> .NET (Core, 6, 10), React, Node.js, Vite, MapLibre GL JS, YARP Microservice Gateways</div>
-            <div><strong>Cloud, DevOps &amp; AI Tooling:</strong> Git, Docker, Azure DevOps, CI/CD Pipelines, GitHub Copilot, Claude Code &amp; Gemini CLI</div>
-            <div><strong>Methodologies &amp; Testing:</strong> Agile/Scrum, Test-Driven Development (TDD), xUnit, Vitest, Playwright, Pytest</div>
-          </div>`
-        : `<div class="skills-grid"><div>${escapeHtml((prof.skills || []).join(' • '))}</div></div>`
+  const header = createEl(doc, 'header');
+  header.append(
+    createEl(doc, 'h1', undefined, prof.name || ''),
+    createEl(doc, 'div', 'headline', prof.headline || '')
+  );
+  const contactParts: string[] = [];
+  if (prof.location) contactParts.push(prof.location);
+  if (prof.email) contactParts.push(prof.email);
+  if (mode === 'portfolio') contactParts.push('johnbendfeldt.com');
+  if (prof.githubUrl) contactParts.push(prof.githubUrl.replace(/^https?:\/\/(www\.)?/, ''));
+  if (prof.linkedinUrl) contactParts.push(prof.linkedinUrl.replace(/^https?:\/\/(www\.)?/, ''));
+  header.append(createEl(doc, 'div', 'contact', contactParts.join(' • ')));
+  fragment.append(header);
+
+  const summarySection = createEl(doc, 'section');
+  summarySection.append(
+    createEl(doc, 'h2', undefined, 'Professional Summary'),
+    createEl(doc, 'p', 'summary', prof.bio || '')
+  );
+  fragment.append(summarySection);
+
+  const skillsSection = createEl(doc, 'section');
+  skillsSection.append(createEl(doc, 'h2', undefined, 'Technical Skills'));
+  const skillsGrid = createEl(doc, 'div', 'skills-grid');
+  if (mode === 'portfolio') {
+    const portfolioSkillRows: Array<[string, string]> = [
+      ['Languages & Databases:', ' C#, JavaScript (Vanilla/ES6+), TypeScript, Python, HTML/CSS, SQL, PostgreSQL, SQL Server, SQLite'],
+      ['Frameworks & Libraries:', ' .NET (Core, 6, 10), React, Node.js, Vite, MapLibre GL JS, YARP Microservice Gateways'],
+      ['Cloud, DevOps & AI Tooling:', ' Git, Docker, Azure DevOps, CI/CD Pipelines, GitHub Copilot, Claude Code & Gemini CLI'],
+      ['Methodologies & Testing:', ' Agile/Scrum, Test-Driven Development (TDD), xUnit, Vitest, Playwright, Pytest'],
+    ];
+    for (const [label, details] of portfolioSkillRows) {
+      const row = createEl(doc, 'div');
+      row.append(createEl(doc, 'strong', undefined, label), doc.createTextNode(details));
+      skillsGrid.append(row);
     }
-  </section>
-
-  <section>
-    <h2>Professional Experience</h2>
-    ${experienceHtml}
-  </section>
-
-  ${
-    mode === 'portfolio'
-      ? `<section>
-          <h2>Production Projects &amp; Open Source</h2>
-          <div class="job">
-            <div class="job-header">
-              <div><span class="job-role">Basic Language School (basiclanguage.school)</span><span class="job-company"> — Creator &amp; Full-Stack Engineer</span></div>
-              <div class="job-meta">Live Production PWA • Open Source</div>
-            </div>
-            <ul>
-              <li>Built a high-performance PWA supporting 210 bidirectional language pairs across 15 languages with 14,400+ neural audio assets, offline caching, and Supabase cloud sync.</li>
-              <li>Engineered interactive active-recall quizzes with custom virtual keyboards (Cyrillic, Arabic, Indic) and 1,000+ automated Vitest/Playwright tests.</li>
-            </ul>
-          </div>
-          <div class="job">
-            <div class="job-header">
-              <div><span class="job-role">DataCentersInfo (datacentersinfo.com)</span><span class="job-company"> — Creator &amp; Full-Stack Engineer</span></div>
-              <div class="job-meta">Global Data Center Atlas • Open Source</div>
-            </div>
-            <ul>
-              <li>Engineered an open-source Global Data Center Atlas mapping 7,100+ facilities across 140 countries using React, TypeScript, Vite, and MapLibre GL JS with worldwide address-to-nearest distance lookup, Resistant vs. Welcoming WebGL heat maps, water stress basins, and grid bottleneck overlays (github.com/JohnBendfeldt/datacentersinfo).</li>
-              <li>Built an automated weekly Python ETL pipeline and SQLite/REST API computing a 4-pillar Community Reception Index (CRI) from 1,526+ civic actions, 46 national &amp; 50-state policies, 20 verified polls, and Reddit/news sentiment, exporting GeoJSON and 169 pre-rendered regional pages with Pytest coverage.</li>
-            </ul>
-          </div>
-          <div class="job">
-            <div class="job-header">
-              <div><span class="job-role">Just Believe Fitness (jbfit.studio)</span><span class="job-company"> — Creator &amp; Full-Stack Engineer</span></div>
-              <div class="job-meta">Open-Source Indoor Cycling PWA</div>
-            </div>
-            <ul>
-              <li>Built an Orangetheory &amp; Garmin-inspired indoor cycling PWA in TypeScript featuring direct Web Bluetooth (BLE) telemetry for Echelon EX-3 &amp; Garmin devices, Picture-in-Picture YouTube workouts, Strava sync, and Vitest verification (github.com/JohnBendfeldt/just-believe-fitness).</li>
-            </ul>
-          </div>
-          <div class="job">
-            <div class="job-header">
-              <div><span class="job-role">country-province-data (npm Registry)</span><span class="job-company"> — Open Source Author &amp; Maintainer</span></div>
-              <div class="job-meta">8+ Years Active</div>
-            </div>
-            <ul>
-              <li>Published zero-dependency international address &amp; province package powering global e-commerce checkout flows (hundreds of weekly downloads, zero open bugs over 8 years).</li>
-            </ul>
-          </div>
-        </section>
-        <section>
-          <h2>Education &amp; Credentials</h2>
-          <div><strong>The University of Texas at Austin</strong> — Coding Boot Camp (Full Stack Web Development &amp; Computer Science Foundations)</div>
-        </section>`
-      : ''
+  } else {
+    skillsGrid.append(createEl(doc, 'div', undefined, (prof.skills || []).join(' • ')));
   }
-</body>
-</html>`;
+  skillsSection.append(skillsGrid);
+  fragment.append(skillsSection);
 
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-
-  const printBtn = win.document.getElementById('print-resume-btn');
-  if (printBtn) {
-    printBtn.addEventListener('click', () => win.print());
+  const expSection = createEl(doc, 'section');
+  expSection.append(createEl(doc, 'h2', undefined, 'Professional Experience'));
+  for (const exp of exps || []) {
+    appendJobCard(
+      doc,
+      expSection,
+      exp.role || '',
+      exp.company || '',
+      `${exp.location || ''} | ${exp.period || ''}`,
+      exp.bullets || []
+    );
   }
+  fragment.append(expSection);
+
+  if (mode === 'portfolio') {
+    const projectsSection = createEl(doc, 'section');
+    projectsSection.append(createEl(doc, 'h2', undefined, 'Production Projects & Open Source'));
+    appendJobCard(
+      doc,
+      projectsSection,
+      'Basic Language School (basiclanguage.school)',
+      'Creator & Full-Stack Engineer',
+      'Live Production PWA • Open Source',
+      [
+        'Built a high-performance PWA supporting 210 bidirectional language pairs across 15 languages with 14,400+ neural audio assets, offline caching, and Supabase cloud sync.',
+        'Engineered interactive active-recall quizzes with custom virtual keyboards (Cyrillic, Arabic, Indic) and 1,000+ automated Vitest/Playwright tests.',
+      ]
+    );
+    appendJobCard(
+      doc,
+      projectsSection,
+      'DataCentersInfo (datacentersinfo.com)',
+      'Creator & Full-Stack Engineer',
+      'Global Data Center Atlas • Open Source',
+      [
+        'Engineered an open-source Global Data Center Atlas mapping 7,100+ facilities across 140 countries using React, TypeScript, Vite, and MapLibre GL JS with worldwide address-to-nearest distance lookup, Resistant vs. Welcoming WebGL heat maps, water stress basins, and grid bottleneck overlays (github.com/JohnBendfeldt/datacentersinfo).',
+        'Built an automated weekly Python ETL pipeline and SQLite/REST API computing a 4-pillar Community Reception Index (CRI) from 1,526+ civic actions, 46 national & 50-state policies, 20 verified polls, and Reddit/news sentiment, exporting GeoJSON and 169 pre-rendered regional pages with Pytest coverage.',
+      ]
+    );
+    appendJobCard(
+      doc,
+      projectsSection,
+      'Just Believe Fitness (jbfit.studio)',
+      'Creator & Full-Stack Engineer',
+      'Open-Source Indoor Cycling PWA',
+      [
+        'Built an Orangetheory & Garmin-inspired indoor cycling PWA in TypeScript featuring direct Web Bluetooth (BLE) telemetry for Echelon EX-3 & Garmin devices, Picture-in-Picture YouTube workouts, Strava sync, and Vitest verification (github.com/JohnBendfeldt/just-believe-fitness).',
+      ]
+    );
+    appendJobCard(
+      doc,
+      projectsSection,
+      'country-province-data (npm Registry)',
+      'Open Source Author & Maintainer',
+      '8+ Years Active',
+      [
+        'Published zero-dependency international address & province package powering global e-commerce checkout flows (hundreds of weekly downloads, zero open bugs over 8 years).',
+      ]
+    );
+    fragment.append(projectsSection);
+
+    const eduSection = createEl(doc, 'section');
+    eduSection.append(createEl(doc, 'h2', undefined, 'Education & Credentials'));
+    const eduLine = createEl(doc, 'div');
+    eduLine.append(
+      createEl(doc, 'strong', undefined, 'The University of Texas at Austin'),
+      doc.createTextNode(' — Coding Boot Camp (Full Stack Web Development & Computer Science Foundations)')
+    );
+    eduSection.append(eduLine);
+    fragment.append(eduSection);
+  }
+
+  doc.body.replaceChildren(fragment);
+
   setTimeout(() => {
     try {
       win.print();

@@ -41,18 +41,47 @@ public static class AdvancementSpreadsheetService
     private static bool IsFormulaTriggerChar(char ch) =>
         ch is '=' or '+' or '-' or '@' or '\t' or '\r' or '\n' or '|';
 
+    private static bool IsFormulaLikeText(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        if (IsFormulaTriggerChar(value[0]))
+        {
+            return true;
+        }
+
+        var idx = 0;
+        while (idx < value.Length &&
+               (char.IsWhiteSpace(value[idx]) ||
+                char.IsControl(value[idx]) ||
+                CharUnicodeInfo.GetUnicodeCategory(value[idx]) == UnicodeCategory.Format))
+        {
+            idx++;
+        }
+
+        return idx < value.Length && value[idx] is '=' or '+' or '-' or '@' or '|';
+    }
+
+    public static string SanitizeSpreadsheetText(string? value)
+    {
+        var xmlSafe = SanitizeXmlText(value);
+        if (xmlSafe.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        return IsFormulaLikeText(xmlSafe) ? "'" + xmlSafe : xmlSafe;
+    }
+
     public static string SanitizeCsvCell(string? value)
     {
         var raw = value ?? string.Empty;
-        if (raw.Length > 0)
+        if (IsFormulaLikeText(raw))
         {
-            var trimmed = raw.TrimStart();
-            var firstRaw = raw[0];
-            var firstTrimmed = trimmed.Length > 0 ? trimmed[0] : '\0';
-            if (IsFormulaTriggerChar(firstRaw) || IsFormulaTriggerChar(firstTrimmed))
-            {
-                raw = "'" + raw;
-            }
+            raw = "'" + raw;
         }
 
         if (raw.IndexOfAny([',', '"', '\r', '\n']) >= 0)
@@ -311,7 +340,7 @@ public static class AdvancementSpreadsheetService
 
     private static XElement InlineStringCell(string cellRef, int styleIndex, string? value)
     {
-        var safe = SanitizeXmlText(value);
+        var safe = SanitizeSpreadsheetText(value);
         return new XElement(
             MainNs + "c",
             new XAttribute("r", cellRef),

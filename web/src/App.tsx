@@ -42,6 +42,14 @@ const isExternalOAuthUser = (u: User | null): boolean => {
   return !ApiService.isPortfolioOwner(u);
 };
 
+const safeDecodePathSegment = (segment: string): string => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+};
+
 export function App() {
   const [user, setUser] = useState<User | null>(ApiService.getUser());
   const [profile, setProfile] = useState<Profile | null>(() => ApiService.getDefaultPortfolioProfile());
@@ -49,7 +57,7 @@ export function App() {
     const initialUser = ApiService.getUser();
     const pathMatch = window.location.pathname.match(/^\/profile\/([^/]+)/i);
     if (pathMatch && pathMatch[1]) {
-      const bySlug = ApiService.getProfileBySlug(decodeURIComponent(pathMatch[1]));
+      const bySlug = ApiService.getProfileBySlug(safeDecodePathSegment(pathMatch[1]));
       if (bySlug) return bySlug;
     }
     return initialUser && initialUser.role === 'admin' ? ApiService.getCustomProfile(initialUser) : null;
@@ -57,7 +65,7 @@ export function App() {
   const [workspaceMode, setWorkspaceMode] = useState<'portfolio' | 'personal'>(() => {
     const pathMatch = window.location.pathname.match(/^\/profile\/([^/]+)/i);
     if (pathMatch && pathMatch[1]) {
-      const slug = decodeURIComponent(pathMatch[1]).toLowerCase();
+      const slug = safeDecodePathSegment(pathMatch[1]).toLowerCase();
       if (slug === 'john-bendfeldt' || slug === 'john-f-bendfeldt' || slug === 'jfbendfeldt') {
         return 'portfolio';
       }

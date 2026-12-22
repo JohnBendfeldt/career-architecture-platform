@@ -16,5 +16,6 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 EXPOSE 8080
 COPY --from=build /app/publish .
+RUN mkdir -p /data && chown $APP_UID:$APP_UID /data
 USER $APP_UID
 ENTRYPOINT ["dotnet", "CareerPlatform.Api.dll"]
